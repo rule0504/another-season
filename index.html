@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#3c2a1c">
+<title>어나더 시즌</title>
+<!-- 📱 PWA: manifest.webmanifest + sw.js + 아이콘 (GitHub Pages 웹앱 설치) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <!-- ═══════════ TITLE ═══════════ -->
+  <section id="scr-title" class="screen on">
+    <div class="title-bg"></div>
+    <div class="title-petals" id="title-petals"></div>
+    <div class="title-wrap">
+      <div class="title-logo">
+        <div class="title-season">🌸 ANOTHER SEASON</div>
+        <h1 class="title-ko">어나더 시즌</h1>
+        <div class="title-sub">벚꽃 해안 계곡에서 보내는 계절</div>
+      </div>
+      <div class="title-btns">
+        <button id="btn-continue" class="btn-wood big" hidden>📖 불러오기 (4슬롯)</button>
+        <button id="btn-new" class="btn-wood big alt">🌱 새로 시작</button>
+        <button id="btn-coop" class="btn-wood big coop">👥 친구와 멀티</button>
+      </div>
+      <div class="title-foot">v1.3.0 🌐 GitHub Pages 웹앱 + 실시간 멀티플레이(최대 4인 · 방 코드 · 공용 서버 저장 · 동적 리더 · 친구 오두막 in_cabin2 · 연애/결혼 선점 · 잠자기 전원 동의) · v1.2.2 주민 19명 출근·퇴근 보통 걸음(40px/s) · v1.2.1 실내·가구·정원 아트 복구 · v1.2.0 광장 의뢰 게시판·기본 퀘스트 10종·배낭 12→24→36칸</div>
+    </div>
+  </section>
+
+  <!-- ═══════════ SAVE SLOTS (v0.2.9 · 4슬롯) ═══════════ -->
+  <section id="scr-slots" class="screen">
+    <div class="slots-bg"></div>
+    <div class="slots-wrap">
+      <div class="slots-head">
+        <button id="btn-slots-back" class="btn-wood sm">← 뒤로</button>
+        <div class="slots-title">📖 내 농장 (4슬롯)</div>
+        <div style="width:72px"></div>
+      </div>
+      <div class="slots-grid" id="slots-grid"></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ CUSTOMIZE ═══════════ -->
+  <section id="scr-custom" class="screen">
+    <div class="custom-bg"></div>
+    <div class="custom-wrap">
+      <div class="custom-head">
+        <button id="btn-cust-back" class="btn-wood sm">← 뒤로</button>
+        <div class="custom-title">🌱 나의 농부 고르기</div>
+        <div style="width:72px"></div>
+      </div>
+      <div class="custom-body">
+        <div class="custom-left">
+          <div class="cust-stage-wrap">
+            <canvas id="cust-preview" width="240" height="300" title="누르면 방향이 바뀌어요"></canvas>
+            <div class="cust-dirs" id="cust-dirs" role="group" aria-label="방향 돌려보기">
+              <button class="cust-dir on" data-dir="down" aria-label="앞모습" aria-pressed="true">▼</button>
+              <button class="cust-dir" data-dir="up" aria-label="뒷모습" aria-pressed="false">▲</button>
+              <button class="cust-dir" data-dir="left" aria-label="왼쪽" aria-pressed="false">◀</button>
+              <button class="cust-dir" data-dir="right" aria-label="오른쪽" aria-pressed="false">▶</button>
+            </div>
+          </div>
+          <div class="custom-stage" id="cust-picked">남1 · 클래식 멜빵</div>
+        </div>
+        <div class="custom-right" id="cust-options">
+          <div class="cust-tabs" id="cust-gender" role="tablist" aria-label="성별 보기">
+            <button class="cust-tab on" data-gender="all" role="tab" aria-selected="true">전체 12</button>
+            <button class="cust-tab" data-gender="m" role="tab" aria-selected="false">남성 6</button>
+            <button class="cust-tab" data-gender="f" role="tab" aria-selected="false">여성 6</button>
+          </div>
+          <div class="preset-grid" id="preset-grid"></div>
+          <div class="opt-row two"><div><label>농부 이름</label><input id="in-name" maxlength="8" placeholder="하나" value="하나"></div>
+            <div><label>농장 이름</label><input id="in-farm" maxlength="10" placeholder="벚꽃 농장" value="벚꽃 농장"></div></div>
+        </div>
+      </div>
+      <div class="custom-bottom">
+        <button id="btn-start" class="btn-wood big">🌸 이 계절을 시작한다</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ GAME ═══════════ -->
+  <section id="scr-game" class="screen">
+    <canvas id="cv"></canvas>
+    <div id="hud">
+      <div class="hud-bar">
+        <div class="hud-chip" id="hud-date">🌸 1년차 봄 1일 (월)</div>
+        <div class="hud-chip" id="hud-time">🕕 06:00</div>
+        <div class="hud-chip" id="hud-weather">☀️</div>
+        <div class="hud-chip gold" id="hud-gold">💰 500</div>
+      </div>
+      <div class="hud-zone" id="hud-zone">내 농장</div>
+      <button id="coop-badge" class="coop-badge" type="button" aria-label="멀티플레이"><span class="cb-in">👥 멀티</span></button>
+    </div>
+    <!-- v1.2.0 오른쪽 사이드 바로가기 6종 (≡ 메뉴 버튼 통합 — 390px 높이에서 HUD·행동 버튼과 겹치지 않게 배치) -->
+    <div id="side-btns" role="group" aria-label="바로가기">
+      <button class="sbtn zoom" id="q-zoom" aria-label="화면 축소/확대 줌"><span class="sb-ico">🔍</span><small>줌 <b id="zoom-lab">1x</b></small></button>
+      <button class="sbtn" id="q-map" aria-label="지도"><span class="sb-ico">🗺️</span><small>지도</small></button>
+      <button class="sbtn" id="q-craft" aria-label="제작"><span class="sb-ico">🛠️</span><small>제작</small></button>
+      <button class="sbtn" id="q-skill" aria-label="숙련도"><span class="sb-ico">⭐</span><small>숙련도</small></button>
+      <button class="sbtn" id="q-friend" aria-label="호감도"><span class="sb-ico">💖</span><small>호감도</small></button>
+      <button class="sbtn" id="q-quest" aria-label="퀘스트"><span class="sb-ico">📜</span><small>퀘스트</small></button>
+    </div>
+    <div id="hotbar"></div>
+    <div id="pad">
+      <div id="dpad" role="group" aria-label="이동 방향 패드">
+        <button class="dp-btn up" data-dir="up" aria-label="위로 이동">▲</button>
+        <button class="dp-btn left" data-dir="left" aria-label="왼쪽 이동">◀</button>
+        <span class="dp-mid" aria-hidden="true"></span>
+        <button class="dp-btn right" data-dir="right" aria-label="오른쪽 이동">▶</button>
+        <button class="dp-btn down" data-dir="down" aria-label="아래로 이동">▼</button>
+      </div>
+      <div id="pad-right">
+        <button id="btn-a" class="pad-btn big act" aria-label="행동"><span class="pad-ico" aria-hidden="true">✋</span><small>행동</small></button>
+      </div>
+    </div>
+    <div id="fish-root"></div>
+    <div id="toast-root"></div>
+    <div id="dlg-root"></div>
+    <div id="modal-root"></div>
+    <div id="fade"></div>
+  </section>
+</div>
+<script src="js/art_manifest.js"></script>
+<script src="js/sprite.js"></script>
+<script src="js/data.js"></script>
+<script src="js/interiors_data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/game.js"></script>
+<script src="js/v100.js"></script>
+<script src="js/coop.js"></script>
+<script>
+/* v1.3.0 — PWA 서비스 워커 등록 (GitHub Pages https 에서만) */
+if ('serviceWorker' in navigator && window.top === window.self && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
+}
+</script>
+</body>
+</html>

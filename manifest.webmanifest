@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "어나더 시즌 — ANOTHER SEASON",
+  "short_name": "어나더 시즌",
+  "description": "벚꽃 해안 계곡에서 보내는 힐링·연애 게임 《어나더 시즌》 — 친구와 함께 실시간 멀티플레이(최대 4인)",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#3c2a1c",
+  "theme_color": "#3c2a1c",
+  "prefer_related_applications": false,
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
