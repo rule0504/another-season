@@ -47,6 +47,7 @@ window.AS_COOP = (function () {
   let dirtyAt = 0, lastSaveAt = 0, lastSaveErr = '', saveOkAt = 0;
   let lastHistTouch = 0;
 
+  function isCoopOpen() { try { return !!(window.UI && UI.modalName && UI.modalName() === 'coop'); } catch (e) { return false; } }
   function isMiniApp() {
     try {
       if (typeof window !== 'undefined' && (window.__PICKLE__ || window.pickleMiniApp)) return true;
@@ -244,7 +245,7 @@ window.AS_COOP = (function () {
       code, myId: myPid(), myJoinedAt, name: '', hostName: '', role: 'guest',
       ws: null, topic: 'realtime:' + PFX + code, ref: 0, joined: false, connected: false, closed: false, gen: 0, retryT: null, hbT: null, lastMsg: 0, tries: 0,
       members: {}, leaderId: null, gotSnapshot: false, shared: null, votes: {}, tableOk: true, tableMsg: '', netErr: false,
-      joinResolvers: [],
+      presenceSettled: false, settling: true, joinResolvers: [],
     };
   }
   function rawSend(ev, payload) {
@@ -274,12 +275,23 @@ window.AS_COOP = (function () {
       return;
     }
     if (m.event === 'phx_error' && !room.joined) { failChannel(); return; }
-    if (m.event === 'presence_state') { if (m.payload && typeof m.payload === 'object') Object.keys(m.payload).forEach(k => handlePresencePut(k, m.payload[k])); return; }
+    if (m.event === 'presence_state') {
+      if (room) {
+        room.presenceSettled = true;
+        if (m.payload && typeof m.payload === 'object') Object.keys(m.payload).forEach(k => { const mt = m.payload[k]; const ms = (mt && mt.metas) || []; if (ms.length && k) room.members[k] = Object.assign({}, ms[ms.length - 1]); });
+        onPresenceChanged();
+      }
+      return;
+    }
     if (m.event === 'presence_diff') {
       const p = m.payload || {};
-      Object.keys(p.leaves || {}).forEach(k => { if (!(p.joins && p.joins[k])) { delete room.members[k]; } });
-      Object.keys(p.joins || {}).forEach(k => handlePresencePut(k, p.joins[k]));
-      onPresenceChanged(); return;
+      if (room) {
+        room.presenceSettled = true;
+        Object.keys(p.leaves || {}).forEach(k => { if (!(p.joins && p.joins[k])) { delete room.members[k]; } });
+        Object.keys(p.joins || {}).forEach(k => { const mt = p.joins[k]; const ms = (mt && mt.metas) || []; if (ms.length && k) room.members[k] = Object.assign({}, ms[ms.length - 1]); });
+        onPresenceChanged();
+      }
+      return;
     }
     if (m.event === 'broadcast' && m.payload && typeof m.payload === 'object') {
       const t = String(m.payload.event || ''), wrap = m.payload.payload || {}, d = wrap.d || {};
@@ -370,6 +382,7 @@ window.AS_COOP = (function () {
   function inRoom() { return !!room; }
   function refreshLeader() {
     if (!room) return;
+    if (!room.presenceSettled || room.settling) return;   // presence_state 전/monotone 로딩 중에는 리더를 단정하지 않는다 (새 참가자가 방장 월드를 덮어쓰는 레이스 방지)
     const nl = electLeader(); const prev = room.leaderId;
     if (nl === prev) return;
     room.leaderId = nl;
@@ -385,7 +398,7 @@ window.AS_COOP = (function () {
     } else if (prev === room.myId && room.joined) {
       toast('👑 방 리더가 다른 친구에게 넘어갔어요', '');
     }
-    updateBadge(); if (modalOpen) renderModal();
+    updateBadge(); if (isCoopOpen()) renderModal();
   }
   function onPresenceChanged() {
     if (!room) return;
@@ -393,9 +406,9 @@ window.AS_COOP = (function () {
     if (isLeader() && room.joined && room.gotSnapshot !== false) { /* 리더: 새 친구에게 스냅샷 전송 */ }
     if (isLeader() && room.joined) {
       // 새로 들어온 친구에게 현재 공유 월드를 즉시 보내준다 (짧게 지연 후 presence 안정화)
-      setTimeout(() => { if (room && isLeader()) { const s = G().state(); if (s) { room.shared = snapshotShared(); bc('wsnap', { shared: room.shared, hostName: (s.p && s.p.name) || room.hostName }); sendTick(); } } if (modalOpen) renderModal(); }, 120);
+      setTimeout(() => { if (room && isLeader()) { const s = G().state(); if (s) { room.shared = snapshotShared(); bc('wsnap', { shared: room.shared, hostName: (s.p && s.p.name) || room.hostName }); sendTick(); } } if (isCoopOpen()) renderModal(); }, 120);
     }
-    if (modalOpen) renderModal();
+    if (isCoopOpen()) renderModal();
     updateBadge();
   }
   function onJoined() {
@@ -403,11 +416,14 @@ window.AS_COOP = (function () {
     const s = G().state();
     room.name = (s && s.p && s.p.name) || '농부';
     trackPresence();
-    refreshLeader();
-    // 아직 방장 스냅샷을 기다려야 하는 참가자에게 hello 전송
+    // 아직 방장 스냅샷을 기다려야 하는 참가자에게 hello 전송 (리더 확정은 presence_state 이후 refreshLeader 가 한다)
     bc('hello', { id: room.myId, name: room.name, joinedAt: room.myJoinedAt });
-    setTimeout(() => { if (room && room.gotSnapshot) { /* ok */ } }, 10);
     updateBadge();
+  }
+  function waitPresence(timeoutMs) {
+    if (!room) return Promise.resolve(false);
+    if (room.presenceSettled) return Promise.resolve(true);
+    return new Promise(resolve => { const t0 = Date.now(); const iv = setInterval(() => { if (!room || room.presenceSettled || Date.now() - t0 > (timeoutMs || 1500)) { clearInterval(iv); resolve(!!(room && room.presenceSettled)); } }, 40); });
   }
 
   /* ═══════ 브로드캐스트 수신 ═══════ */
@@ -421,7 +437,7 @@ window.AS_COOP = (function () {
       if (d.hostName) room.hostName = d.hostName;
       room.shared = normalizeWorld(d.shared);
       applyShared(room.shared, true);
-      if (modalOpen) renderModal();
+      if (isCoopOpen()) renderModal();
       return;
     }
     if (t === 'wchg' && d && d.d) {
@@ -433,7 +449,7 @@ window.AS_COOP = (function () {
         bc('wsnap', { shared: room.shared, hostName: (s && s.p && s.p.name) || room.hostName });
         if (dirtyAt === 0) dirtyAt = Date.now();
       }
-      if (modalOpen) renderModal();
+      if (isCoopOpen()) renderModal();
       return;
     }
     if (t === 'tick' && d) {
@@ -452,7 +468,7 @@ window.AS_COOP = (function () {
     if (t === 'vote' && d && d.id) {
       if (d.yes) room.votes[d.id] = { name: d.name || '', key: d.key || '' }; else delete room.votes[d.id];
       if (isLeader()) checkVotes();
-      if (modalOpen) renderModal();
+      if (isCoopOpen()) renderModal();
       if (UI && UI.modalName && UI.modalName() === 'sleep' && UI.openSleepSheet) { try { UI.openSleepSheet(); } catch (e) { } }
       return;
     }
@@ -501,7 +517,7 @@ window.AS_COOP = (function () {
     bc('vote', { id: room.myId, name: s.p.name, key, yes: true });
     toast('🌙 잠자기 투표를 했어요 — 친구들의 동의를 기다릴게요', 'good');
     refreshSleepSheet();
-    if (modalOpen) renderModal();
+    if (isCoopOpen()) renderModal();
     if (isLeader()) checkVotes();
   }
   function refreshSleepSheet() { try { if (window.UI && UI.modalName && UI.modalName() === 'sleep' && UI.openSleepSheet) UI.openSleepSheet(); } catch (e) { } }
@@ -529,8 +545,8 @@ window.AS_COOP = (function () {
     room.shared = snapshotShared(); lastSharedJson = sharedJson();
     bc('wsnap', { shared: room.shared, hostName: (s && s.p && s.p.name) || room.hostName });
     sendTick();
-    restSaveRoom().then(() => { if (modalOpen) renderModal(); });
-    if (modalOpen) renderModal();
+    restSaveRoom().then(() => { if (isCoopOpen()) renderModal(); });
+    if (isCoopOpen()) renderModal();
   }
   function voteSummaryHtml() {
     if (!room) return '';
@@ -647,7 +663,7 @@ window.AS_COOP = (function () {
         }
       }
       if (dirtyAt && (Date.now() - dirtyAt > 1400) && (Date.now() - lastSaveAt > 2600)) {
-        dirtyAt = 0; restSaveRoom().then(() => { if (modalOpen) renderModal(); });
+        dirtyAt = 0; restSaveRoom().then(() => { if (isCoopOpen()) renderModal(); });
       } else if (Date.now() - lastSaveAt > 15000) {
         // 시간·날짜 진행도 15초마다 공용 서버(coop_rooms)에 자동 저장
         restSaveRoom();
@@ -694,7 +710,10 @@ window.AS_COOP = (function () {
     connectChannel(); heartbeat();
     const ok = await waitJoined(8000);
     if (!ok) { room = null; updateBadge(); toast('실시간 서버에 연결하지 못했어요 — 잠시 후 다시 시도해 주세요', 'bad'); return false; }
+    await waitPresence(1800);
     Wd().setCabin2(true);
+    room.shared = snapshotShared(); lastSharedJson = sharedJson();
+    room.settling = false; refreshLeader();
     const rr = await restSaveRoom();
     if (!rr && room.tableMsg) toast('⚠️ ' + room.tableMsg, '');
     histUpsert({ code, hostName: room.hostName, role: '방장', farm: (s.p && s.p.farm) || '벚꽃 농장', date: dateLabel(s), lastAt: Date.now(), name: (s.p && s.p.name) || '' });
@@ -718,13 +737,15 @@ window.AS_COOP = (function () {
     connectChannel(); heartbeat();
     const ok = await waitJoined(8000);
     if (!ok) { room = null; updateBadge(); toast('실시간 서버에 연결하지 못했어요 — 잠시 후 다시 시도해 주세요', 'bad'); return false; }
+    await waitPresence(1800);
     // 1) 최신 공용 월드 조회 (coop_rooms)
     const rr = await restGet(code);
     if (rr.tableMissing) { room.tableOk = false; room.tableMsg = rr.msg; tableNotice = rr.msg; }
     let world = rr.row && rr.row.world_data ? rr.row.world_data : null;
     if (rr.row && rr.row.host_name) room.hostName = rr.row.host_name;
-    // 2) 접속 중인 방장이 있으면 실시간 스냅샷 대기
-    await sleep(750);
+    // 2) 접속 중인 방장이 있으면 실시간 스냅샷 대기 (혼자면 바로 내가 리더 — 기다리지 않고 바로 로딩)
+    for (let w = 0; w < 20 && !room.gotSnapshot && memberList().length > 1 && room.leaderId !== room.myId; w++) await sleep(100);
+    let appliedAny = false;
     if (!room.gotSnapshot) {
       if (!world) { try { const bk = localStorage.getItem(WKEY(code)); if (bk) world = JSON.parse(bk); } catch (e) { } }
       if (world) {
@@ -738,6 +759,7 @@ window.AS_COOP = (function () {
         applyShared(room.shared, true);
       }
       lastSharedJson = sharedJson();
+      appliedAny = true;
     }
     // 3) 개인 세이브(coop_player_<code>) 복원 또는 새로 시작
     const hadPersonal = applyPersonal(code);
@@ -745,8 +767,8 @@ window.AS_COOP = (function () {
     Wd().setCabin2(true);
     try { if (G().buildHotbar) G().buildHotbar(); } catch (e) { }
     room.gotSnapshot = true;
-    refreshLeader();
-    if (isLeader()) { room.shared = snapshotShared(); bc('wsnap', { shared: room.shared, hostName: (G().state().p && G().state().p.name) || room.hostName }); restSaveRoom(); }
+    room.settling = false; refreshLeader();
+    if (isLeader()) { room.shared = snapshotShared(); lastSharedJson = sharedJson(); bc('wsnap', { shared: room.shared, hostName: (G().state().p && G().state().p.name) || room.hostName }); restSaveRoom(); }
     // 5) 접속 기록
     const s = G().state();
     histUpsert({ code, hostName: room.hostName || (prevHist && prevHist.hostName) || '농부', role: opts.role === 'host' ? '방장' : (opts.fromHistory && prevHist ? prevHist.role : '참가자'), farm: (s.p && s.p.farm) || '벚꽃 농장', date: dateLabel(s), lastAt: Date.now(), name: (s.p && s.p.name) || '' });
@@ -817,6 +839,8 @@ window.AS_COOP = (function () {
   }
   function renderModal() {
     if (!window.UI || !UI._open) return;
+    // 입력 중(방 코드·닉네임)에 presence/wsync 갱신이 와도 입력 포커스를 뺏지 않는다
+    try { const ae = document.activeElement; if (isCoopOpen() && ae && /INPUT|TEXTAREA/.test(ae.tagName || '') && ae.closest && ae.closest('#m-body')) return; } catch (e) { }
     const s = G().state(); if (!s) return;
     modalOpen = true;
     let html = '';
