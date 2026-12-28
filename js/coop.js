@@ -725,6 +725,7 @@ window.AS_COOP = (function () {
     Wd().setCabin2(true);
     room.shared = snapshotShared(); lastSharedJson = sharedJson();
     room.settling = false; refreshLeader();
+    writePersonal();   // 방장의 개인 세이브(coop_player_<code>)도 서버별로 분리 저장
     const rr = await restSaveRoom();
     if (!rr && room.tableMsg) toast('⚠️ ' + room.tableMsg, '');
     histUpsert({ code, hostName: room.hostName, role: '방장', farm: (s.p && s.p.farm) || '벚꽃 농장', date: dateLabel(s), lastAt: Date.now(), name: (s.p && s.p.name) || '' });
@@ -774,6 +775,7 @@ window.AS_COOP = (function () {
     }
     // 3) 개인 세이브(coop_player_<code>) 복원 또는 새로 시작
     const hadPersonal = applyPersonal(code);
+    if (!hadPersonal) writePersonal();   // 새 서버 개인 세이브(coop_player_<code>) 즉시 생성
     // 4) 멀티 전용 친구 오두막 활성화
     Wd().setCabin2(true);
     try { if (G().buildHotbar) G().buildHotbar(); } catch (e) { }
