@@ -115,30 +115,41 @@ window.AS_COOP = (function () {
     } catch (e) { return { ok: false, tableMissing: false, netErr: true, msg: '네트워크 오류', row: null }; }
   }
   async function restSaveRoom() {
-    if (!room || !window.G || !G().state()) return false;
+    const rm = room;
+    if (!rm || !window.G || !G().state()) return false;
     const s = G().state();
     const world = snapshotShared();
-    room.shared = world;
-    try { localStorage.setItem(WKEY(room.code), JSON.stringify(world)); } catch (e) { }
-    const body = { room_code: room.code, host_name: room.hostName || (s.p && s.p.name) || '농부', world_data: world, updated_at: new Date().toISOString() };
+    rm.shared = world;
+    try { localStorage.setItem(WKEY(rm.code), JSON.stringify(world)); } catch (e) { }
+    const body = { room_code: rm.code, host_name: rm.hostName || (s.p && s.p.name) || '농부', world_data: world, updated_at: new Date().toISOString() };
     lastSaveAt = Date.now();
+    // 방을 나간 뒤 늦게 도착한 응답은 버린다 (room === null 접근 방지)
+    const alive = () => room === rm;
+    const setErr = (msg) => { if (!alive()) return; rm.tableOk = false; rm.tableMsg = msg; tableNotice = msg; lastSaveErr = msg; };
     try {
       let r = await fetch(REST + '?on_conflict=room_code', { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(body) });
       if (!r.ok && r.status !== 404) {
         // 업서트가 막히면 PATCH 로 한 번 더 시도
         const txt0 = await r.text();
-        const r2 = await fetch(REST + '?room_code=eq.' + encodeURIComponent(room.code), { method: 'PATCH', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ host_name: body.host_name, world_data: world, updated_at: body.updated_at }) });
+        const r2 = await fetch(REST + '?room_code=eq.' + encodeURIComponent(rm.code), { method: 'PATCH', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ host_name: body.host_name, world_data: world, updated_at: body.updated_at }) });
         if (r2.ok) { r = r2; }
         else {
-          room.tableOk = false; room.tableMsg = classifyTableError(r.status, txt0); tableNotice = room.tableMsg; lastSaveErr = room.tableMsg;
-          try { const rr = await restGet(room.code); if (rr.ok && !rr.tableMissing && !rr.row) { const r3 = await fetch(REST, { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify(body) }); if (r3.ok) { room.tableOk = true; room.tableMsg = ''; tableNotice = ''; lastSaveErr = ''; saveOkAt = Date.now(); return true; } } } catch (e2) { }
+          setErr(classifyTableError(r.status, txt0));
+          try {
+            const rr = await restGet(rm.code);
+            if (alive() && rr.ok && !rr.tableMissing && !rr.row) {
+              const r3 = await fetch(REST, { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify(body) });
+              if (r3.ok) { if (alive()) { rm.tableOk = true; rm.tableMsg = ''; } tableNotice = ''; lastSaveErr = ''; saveOkAt = Date.now(); return true; }
+            }
+          } catch (e2) { }
           return false;
         }
       }
-      if (!r.ok) { const txt = await r.text(); room.tableOk = false; room.tableMsg = classifyTableError(r.status, txt); tableNotice = room.tableMsg; lastSaveErr = room.tableMsg; return false; }
-      room.tableOk = true; room.tableMsg = ''; tableNotice = ''; lastSaveErr = ''; saveOkAt = Date.now();
+      if (!r.ok) { const txt = await r.text(); setErr(classifyTableError(r.status, txt)); return false; }
+      if (alive()) { rm.tableOk = true; rm.tableMsg = ''; rm.netErr = false; }
+      tableNotice = ''; lastSaveErr = ''; saveOkAt = Date.now();
       return true;
-    } catch (e) { lastSaveErr = '네트워크 오류'; room.netErr = true; return false; }
+    } catch (e) { lastSaveErr = '네트워크 오류'; if (alive()) rm.netErr = true; return false; }
   }
   function scheduleSaveSoon(delay) { dirtyAt = Date.now() - (2000 - (delay || 0)); }
   function markDirty() { if (!room) return; if (!dirtyAt) dirtyAt = Date.now(); }
