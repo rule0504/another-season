@@ -1,7 +1,7 @@
-/* 《어나더 시즌》 v1.3.2 — PWA 서비스 워커 (GitHub Pages https 전용)
+/* 《어나더 시즌》 v1.3.3 — PWA 서비스 워커 (GitHub Pages https 전용)
    전략: Network-first with cache fallback — 온라인이면 항상 최신 파일, 오프라인이면 마지막 캐시로 플레이.
    범위: 같은 출처(GitHub Pages /another-season/)의 GET 요청만 다룬다. 실시간 멀티(Supabase WebSocket·REST)는 가로채지 않는다. */
-const VERSION = 'v1.3.2';
+const VERSION = 'v1.3.3';
 const CACHE = 'another-season-' + VERSION;
 const CORE = [
   './',

@@ -947,6 +947,12 @@ window.AS_WORLD = (function () {
     const A = ART();
     if (!A || !A.isReady()) { g.fillStyle = '#86ad62'; g.fillRect(0, 0, cv.width, cv.height); return cv; }
     g.imageSmoothingEnabled = false;
+    /* v1.3.3 — 지하 광산·유적 층(_floor): 바다 물 타일·흙 타일 대신 전용 고품질 32비트 광산 타일(mine_tiles.webp)로 통째로 그린다 */
+    if (z && z._floor && window.AS100 && window.AS100.drawMineTerrain) {
+      window.AS100.drawMineTerrain(g, z);
+      cache = { key, canvas: cv };
+      return cv;
+    }
     // 1) 바닥 베이스 타일 (seamless + 4방향 반전 변형)
     for (let y = 0; y < ZH; y++) for (let x = 0; x < ZW; x++) {
       const base = groundAt(z, x, y);

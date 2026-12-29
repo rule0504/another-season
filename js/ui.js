@@ -476,8 +476,17 @@ window.UI = (function () {
       }
       bodyHtml = `<div class="tabs">${tabs}</div>` + packHtml + (cards.length ? `<div class="list-grid">${cards.map(cardHtml).join('')}</div>` : `<div class="empty-note">오늘은 이 칸에 물건이 없어요.</div>`);
     }
+    /* v1.3.3 — 카운터 너머 keeper 가 근무 중이면 상점 창에서 한 번에 대화로 넘어간다 (카운터 핫스팟과 겹쳐도 상점·대화 둘 다 열 수 있게) */
+    const zcur = (window.AS_WORLD && p) ? window.AS_WORLD.ZONES[p.zone] : null;
+    let keepBtn = '';
+    if (zcur && zcur.interior && zcur.keeper && zcur.keeper.vid && D.VMAP && D.VMAP[zcur.keeper.vid]) {
+      const kvid = zcur.keeper.vid; const working = !G().keeperWorkingAt || G().keeperWorkingAt(kvid, p.time);
+      if (working) keepBtn = `<button class="mini-btn keeper-talk" id="shop-keeper-talk" data-keeper="${kvid}">💬 ${esc(D.VMAP[kvid].name)}와 대화</button>`;
+    }
     openModal('shop', `${shop.emoji} ${esc(shop.name)}`, bodyHtml,
-      { foot: `<span>💰 보유 골드: <b class="gold-tag">${p.gold.toLocaleString()} G</b></span><span class="paused-tag">상점을 보는 동안 시간은 멈춰 있어요</span>`, onMount() {
+      { foot: `<span>💰 보유 골드: <b class="gold-tag">${p.gold.toLocaleString()} G</b></span>${keepBtn}<span class="paused-tag">상점을 보는 동안 시간은 멈춰 있어요</span>`, onMount() {
+        const kt = document.querySelector('#shop-keeper-talk');
+        if (kt) kt.onclick = () => { const list = G().npcListForZone ? G().npcListForZone() : []; const kn = list.find(n => n.keeper && n.v && n.v.id === kt.dataset.keeper); if (kn) { UI.closeModal(); UI.openDialogue(kn); } };
         document.querySelectorAll('[data-shtab]').forEach(b => b.onclick = () => { st.shopTab = b.dataset.shtab; UI.openShop(shopId); });
         document.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buyItem(shopId, b.dataset.buy));
         document.querySelectorAll('[data-tierup]').forEach(b => b.onclick = () => buyTier(b.dataset.tierup));

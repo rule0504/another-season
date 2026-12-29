@@ -290,7 +290,11 @@ window.AS100 = (function () {
   function toast(t, c) { UI.toast(t, c || ''); }
   function save() { try { G.save(); } catch (e) { } }
   function gold(n) { G.goldFn(n); }
-  function addItem(id, n, silent) { G.addItem(id, n || 1, { silent: !!silent }); }
+  let fxPickup = null;   // v1.3.3 — 몬스터 처치·발굴처럼 v100 안에서 바로 얻는 아이템도 자석 픽업 연출을 띄운다
+  function addItem(id, n, silent) {
+    G.addItem(id, n || 1, { silent: !!silent });
+    if (fxPickup && G.spawnPickupFx) { try { G.spawnPickupFx(id, n || 1, fxPickup.x, fxPickup.y, (fxPickup.i++) % 5, 5); } catch (e) { } }
+  }
   function has(id, n) { return (st().inv[id] || 0) >= (n || 1); }
   function canPay(cost) { const s = st(); for (const k in cost) { if (k === 'gold') { if (s.gold < cost.gold) return false; } else if ((s.inv[k] || 0) < cost[k]) return false; } return true; }
   function pay(cost) { const s = st(); for (const k in cost) { if (k === 'gold') gold(-cost.gold); else G.removeItem(k, cost[k]); } }
@@ -1231,18 +1235,24 @@ window.AS100 = (function () {
     for (let y = 1; y < FH - 1; y++) for (let x = 1; x < FW - 1; x++) tiles[y][x] = 'o';
     const entry = [2, 2], down = [FW - 3, FH - 3], up = [3, 2];
     const safe = (x, y, r) => (Math.hypot(x - 2, y - 2) < (r || 3)) || (Math.hypot(x - down[0], y - down[1]) < 3) || (Math.hypot(x - 12, y - 8) < 3) || x < 1 || y < 1 || x >= FW - 1 || y >= FH - 1;
+    /* v1.3.3 — 지하 광산 리마스터 배치: 광차 레일(상단 y=2 가로 직선) · 지하 연못(18..20, 5..6) */
+    const rails = {}; for (let x = 5; x <= 22; x++) rails[x + ',2'] = 'h';
+    const pond = [];
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 3; dx++) { const tx = 18 + dx, ty = 5 + dy; tiles[ty][tx] = 'w'; pond.push([tx, ty]); }
+    const onRail = (x, y) => !!rails[x + ',' + y];
+    const onPond = (x, y) => tiles[y] && tiles[y][x] === 'w';
     // 기둥 벽
     for (let i = 0; i < 10 + Math.floor(rand() * 6); i++) {
       const x = 3 + Math.floor(rand() * (FW - 7)), y = 3 + Math.floor(rand() * (FH - 6));
-      if (safe(x, y, 3)) continue; tiles[y][x] = 'r';
-      if (rand() < 0.5 && !safe(x + 1, y, 3) && tiles[y][x + 1] === 'o') tiles[y][x + 1] = 'r';
+      if (safe(x, y, 3) || onRail(x, y) || onPond(x, y)) continue; tiles[y][x] = 'r';
+      if (rand() < 0.5 && !safe(x + 1, y, 3) && tiles[y][x + 1] === 'o' && !onRail(x + 1, y)) tiles[y][x + 1] = 'r';
     }
     const isBoss = isBossFloor(kind, n);
     const rocks = [];
     const rcount = isBoss ? 4 : 7 + Math.min(9, Math.floor(n / 2));
     for (let i = 0; i < rcount * 8 && rocks.length < rcount; i++) {
       const x = 1 + Math.floor(rand() * (FW - 2)), y = 1 + Math.floor(rand() * (FH - 2));
-      if (tiles[y][x] !== 'o' || safe(x, y, 2)) continue; if (rocks.some(r => r[0] === x && r[1] === y)) continue;
+      if (tiles[y][x] !== 'o' || safe(x, y, 2) || onRail(x, y)) continue; if (rocks.some(r => r[0] === x && r[1] === y)) continue;
       const rk = rand();
       let kd = 'rock';
       if (kind === 'ruins' && n >= 4 && rk > 0.8) kd = 'star'; else if (rk > 0.55 && (kind === 'ruins' || n >= 2)) kd = 'ore'; else if (rk > 0.9 && n >= 12) kd = 'star';
@@ -1258,7 +1268,7 @@ window.AS100 = (function () {
       const cnt = kind === 'mine' ? Math.min(8, 3 + Math.floor(n / 3)) : Math.min(10, 5 + Math.floor(n / 5));
       for (let i = 0; i < cnt * 14 && slimes.length < cnt; i++) {
         const x = 3 + Math.floor(rand() * (FW - 6)), y = 3 + Math.floor(rand() * (FH - 6));
-        if (tiles[y][x] !== 'o' || safe(x, y, 4)) continue; if (slimes.some(s => s[0] === x && s[1] === y)) continue;
+        if (tiles[y][x] !== 'o' || safe(x, y, 4) || onRail(x, y)) continue; if (slimes.some(s => s[0] === x && s[1] === y)) continue;
         const kd = kinds[Math.floor(rand() * kinds.length)];
         const ms = mobStats(kd, n);
         slimes.push([x, y, { custom: true, floorN: n, floorKind: kind, hp: ms.hp, maxHp: ms.hp, dmg: ms.dmg, kind: kd, name: MON_DEF[kd].name }]);
@@ -1269,7 +1279,7 @@ window.AS100 = (function () {
     const dc = kind === 'mine' ? 2 + (n % 2) : 3;
     for (let i = 0; i < dc * 12 && digs.length < dc; i++) {
       const x = 2 + Math.floor(rand() * (FW - 4)), y = 2 + Math.floor(rand() * (FH - 4));
-      if (tiles[y][x] !== 'o' || safe(x, y, 3)) continue; if (digs.some(d => d[0] === x && d[1] === y) || rocks.some(r => r[0] === x && r[1] === y)) continue;
+      if (tiles[y][x] !== 'o' || safe(x, y, 3) || onRail(x, y)) continue; if (digs.some(d => d[0] === x && d[1] === y) || rocks.some(r => r[0] === x && r[1] === y)) continue;
       digs.push([x, y]);
     }
     // v1.1.4 층별 보물상자 (보스 층 2개 · 일반 층 1개) — 층 등급에 맞는 무기·재료
@@ -1279,7 +1289,7 @@ window.AS100 = (function () {
     let cid = 0;
     for (let i = 0; i < chestN * 16 && cid < chestN; i++) {
       const x = 3 + Math.floor(rand() * (FW - 6)), y = 3 + Math.floor(rand() * (FH - 6));
-      if (tiles[y][x] !== 'o' || safe(x, y, 3)) continue;
+      if (tiles[y][x] !== 'o' || safe(x, y, 3) || onRail(x, y)) continue;
       if (slimes.some(s => s[0] === x && s[1] === y) || rocks.some(r => r[0] === x && r[1] === y) || digs.some(d => d[0] === x && d[1] === y)) continue;
       if (props.some(p => p.tx === x && p.ty === y)) continue;
       if (props.some(p => Math.abs(p.tx - x) <= 2 && Math.abs(p.ty - y) <= 2)) continue;   // 상자가 나란히 붙어 겹쳐 보이지 않게 최소 2칸 간격
@@ -1295,12 +1305,41 @@ window.AS100 = (function () {
       else if (n < 100) exits.push({ tx: down[0], ty: down[1], to: [floorId('ruins', n + 1), 2, 2] });
     }
     const rockMap = {}; rocks.forEach((r, i) => rockMap[r[0] + ',' + r[1]] = i);
+    /* v1.3.3 — 광산 데코 배치 (배치가 끝난 뒤 층 번호 해시로 결정적 선택 — 난수 순서를 건드리지 않는다)
+       · 나무 버팀목(상단 벽) · 횃불(상·좌·우 벽) · 랜턴(하단 벽) · 광석 맥(구리·철·금·자수정) · 광차(레일 위) */
+    const wallSpots = [];
+    for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
+      if (tiles[y][x] !== 'r') continue;
+      const nb = [[0, 1], [0, -1], [1, 0], [-1, 0]].some(d => { const tx = x + d[0], ty = y + d[1]; return tx >= 0 && ty >= 0 && tx < FW && ty < FH && tiles[ty][tx] !== 'r'; });
+      if (nb) wallSpots.push([x, y]);
+    }
+    const hs = (x, y, sd) => { let v = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(n + sd * 17, 83492791)) | 0; v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
+    const torches = [], lanterns = [], oreVeins = [], timbers = [];
+    [6, 13, 20].forEach((bx, i) => { const tx = bx + ((n + i) % 3) - 1; if (tx >= 2 && tx <= FW - 3 && tiles[0][tx] === 'r' && tiles[1][tx] !== 'r') timbers.push([tx, 0]); });
+    const isTimber = (x, y) => timbers.some(t => t[0] === x && t[1] === y);
+    wallSpots.forEach(([x, y]) => {
+      if (isTimber(x, y)) return;
+      const r1 = hs(x, y, 1);
+      if (y === 0 || x === 0 || x === FW - 1) { if (r1 < 0.10) torches.push([x, y]); }
+      else if (y === FH - 1) { if (r1 < 0.12) lanterns.push([x, y]); }
+      if (r1 > 0.72 && torches.length + lanterns.length < 12) {
+        const r2 = hs(x, y, 2); const deep = kind === 'ruins' ? Math.min(1, n / 60) : Math.min(1, n / 20);
+        let k = 'ore_copper';
+        if (r2 < 0.28) k = 'ore_copper'; else if (r2 < 0.55) k = 'ore_iron'; else if (r2 < 0.82 - deep * 0.06) k = 'ore_gold'; else k = 'ore_amethyst';
+        oreVeins.push([x, y, k]);
+      }
+    });
+    if (torches.length > 7) torches.length = 7;
+    if (lanterns.length > 4) lanterns.length = 4;
+    if (oreVeins.length > 14) oreVeins.length = 14;
+    const carts = [[7 + (n % 6), 2]];
     const bname = isBoss ? ' — 👑 ' + BOSS_DEF[floorBossKind(kind, n)].name : '';
     const z = {
       id, name: (kind === 'mine' ? `별빛 광산 ${n}층` : `무한 유적 ${n}층`) + bname,
-      w: FW, h: FH, tiles, buildings: [], props, forages: [], rocks, rockMap, water: [], bmap: {}, pset: {}, chests: [], trees: [], treeBase: {}, treeMap: {},
+      w: FW, h: FH, tiles, buildings: [], props, forages: [], rocks, rockMap, water: pond, bmap: {}, pset: {}, chests: [], trees: [], treeBase: {}, treeMap: {},
       slimes, exits, spots: { entry, ladder_up: up, ladder_down: down, boss: [12, 8] }, entry, pw: FW * TS, ph: FH * TS,
       _digs: digs, _floor: { kind, n }, _isBoss: isBoss,
+      _rails: rails, _pond: pond, _carts: carts, _torches: torches, _lanterns: lanterns, _oreVeins: oreVeins, _timbers: timbers,
     };
     Wd.ZONES[id] = z;
     return z;
@@ -1368,6 +1407,7 @@ window.AS100 = (function () {
   A.onMonsterKill = function (s) {
     const stt = st(); if (!s || !s.custom) return false;
     const n = s.floorN || 1; const kind = s.floorKind || 'mine';
+    fxPickup = { x: s.x, y: s.y + 8, i: 0 };
     const extra = [];
     // v1.1.4 잡몹별 드롭
     if (s.kind === 'goblin') { const ore = pick(['copper', 'iron', 'coal', 'goldore']); const on = 1 + (chance(0.5) ? 1 : 0); addItem(ore, on, true); extra.push(`${ITEMS[ore].emoji}${ITEMS[ore].name}×${on}`); }
@@ -1410,6 +1450,7 @@ window.AS100 = (function () {
       else if (chance(0.012 + luckBonus() * 0.008 + (kind === 'ruins' ? n * 0.0006 : 0))) grantRing();
     }
     save(); G.buildHotbar();
+    fxPickup = null;
     if (!s.boss) toast(`⚔️ ${s.name} 처치! +${g} G${extra.length ? ' · ' + extra.join(' · ') : ''}`, 'good');
     return true;
   };
@@ -1420,11 +1461,13 @@ window.AS100 = (function () {
     const s = st(); const digs = zoneZ._digs || []; const idx = digs.findIndex(d => d[0] === tx && d[1] === ty); if (idx < 0) return false;
     const k = zoneZ.id + ':' + idx; if (s.digs[k]) return false;
     s.digs[k] = 1; G.xp('mine', 14); sfxFn('mine');
+    fxPickup = { x: tx * TS + TS / 2, y: ty * TS + TS / 2 + 14, i: 0 };
     const roll = Math.random() + luckBonus() * 0.12 + (zoneZ.id === 'island' ? 0.2 : 0);
     if (roll > 0.82) { const art = pick(ARTIFACTS); addItem(art, 1, true); toast(`⛏️ 유물 발굴! ${ITEMS[art].emoji} ${ITEMS[art].name}을(를) 찾았어요!`, 'gold'); }
     else if (roll > 0.55) { const it = pick(['oldcoin', 'fossil', 'treasure_map', 'coal', 'copper']); addItem(it, 1, true); toast(`⛏️ 발굴 성공! ${ITEMS[it].emoji} ${ITEMS[it].name} 획득!`, 'good'); }
     else if (roll > 0.35) { addItem('stone', 2, true); toast('⛏️ 돌 조각 몇 개가 나왔어요 (돌 ×2)', ''); }
     else toast('⛏️ 파 보니 아무것도 없네요… 다른 발굴 지점을 찾아보세요', '');
+    fxPickup = null;
     save(); G.buildHotbar(); return true;
   }
 
@@ -2112,6 +2155,131 @@ window.AS100 = (function () {
     c.fillStyle = '#c2924f'; c.fillRect(x - 11, y - 42, 4, 40); c.fillRect(x + 7, y - 42, 4, 40);
     c.fillStyle = '#e0b26a'; for (let i = 0; i < 4; i++) c.fillRect(x - 11, y - 39 + i * 10, 22, 3);
   }
+  /* ═══════════ v1.3.3 지하 광산·유적 리마스터 — mine_tiles.webp (바닥 8 · 암벽 8 · 연못 8 · 광석 맥 4 · 버팀목 · 광차 · 횃불 · 랜턴 · 승강기 · 레일) ═══════════ */
+  function mineAtlas() {
+    const M = (window.AS_MANIFEST || {}).mineTiles; const SP = window.AS_SPRITE; const im = SP && SP.img ? SP.img('mine_tiles') : null;
+    return (M && im && im.naturalWidth) ? { M, im } : null;
+  }
+  function mineBlit(c, im, r, x, y, w, h) {
+    if (!r) return false;
+    c.drawImage(im, r[0], r[1], r[2], r[3], Math.round(x), Math.round(y), Math.round(w == null ? r[2] : w), Math.round(h == null ? r[3] : h));
+    return true;
+  }
+  A.drawMineTerrain = function (g, z) {
+    const A2 = mineAtlas(); const W = z.w || FW, H = z.h || FH;
+    if (!A2) { g.fillStyle = '#3a2c22'; g.fillRect(0, 0, W * TS, H * TS); return; }
+    const { M, im } = A2;
+    const hsh = (x, y, s) => { let v = (Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1274126177)) | 0; v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
+    const pick = (arr, x, y, s) => arr[Math.floor(hsh(x, y, s) * arr.length) % arr.length];
+    g.imageSmoothingEnabled = false;
+    // 1) 바닥(o) · 암벽(r) · 지하 연못(w) 타일
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const ch = z.tiles[y][x]; const arr = ch === 'r' ? M.wall : ch === 'w' ? M.pond : M.floor;
+      mineBlit(g, im, pick(arr, x, y, 7), x * TS, y * TS, TS, TS);
+    }
+    // 2) 광차 레일 — 레일 타일(가로 직선) 위에 통나무 침목·쇠레일
+    if (z._rails) for (const k in z._rails) { const p = k.split(','); mineBlit(g, im, M.spr.rail_h, (+p[0]) * TS, (+p[1]) * TS + 6, 48, 36); }
+    // 3) 벽·연못 가장자리 명암 — 벽 아래 바닥 그림자 · 벽 윗면 하이라이트 · 연못 둑
+    const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? 'r' : z.tiles[y][x];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const ch = z.tiles[y][x]; const sx = x * TS, sy = y * TS;
+      if (ch === 'r') {
+        if (at(x, y - 1) !== 'r') { g.fillStyle = 'rgba(255,224,176,.20)'; g.fillRect(sx, sy, TS, 3); g.fillStyle = 'rgba(255,224,176,.09)'; g.fillRect(sx, sy + 3, TS, 3); }
+        if (at(x, y + 1) !== 'r') {
+          g.fillStyle = 'rgba(14,9,6,.42)'; g.fillRect(sx, sy + TS, TS, 8);
+          g.fillStyle = 'rgba(14,9,6,.22)'; g.fillRect(sx, sy + TS + 8, TS, 7);
+          g.fillStyle = 'rgba(14,9,6,.10)'; g.fillRect(sx, sy + TS + 15, TS, 6);
+          g.fillStyle = 'rgba(255,214,158,.20)'; g.fillRect(sx, sy + TS - 3, TS, 3);
+        }
+        if (at(x - 1, y) !== 'r') { g.fillStyle = 'rgba(14,9,6,.34)'; g.fillRect(sx + TS, sy, 6, TS); g.fillStyle = 'rgba(14,9,6,.16)'; g.fillRect(sx + TS + 6, sy, 5, TS); }
+        if (at(x + 1, y) !== 'r') { g.fillStyle = 'rgba(14,9,6,.34)'; g.fillRect(sx - 6, sy, 6, TS); g.fillStyle = 'rgba(14,9,6,.16)'; g.fillRect(sx - 11, sy, 5, TS); }
+      } else if (ch === 'w') {
+        if (at(x, y - 1) !== 'w') { g.fillStyle = 'rgba(8,20,28,.72)'; g.fillRect(sx, sy, TS, 5); g.fillStyle = 'rgba(120,220,230,.26)'; g.fillRect(sx, sy + 5, TS, 2); }
+        if (at(x, y + 1) !== 'w') { g.fillStyle = 'rgba(8,20,28,.62)'; g.fillRect(sx, sy + TS - 5, TS, 5); g.fillStyle = 'rgba(120,220,230,.14)'; g.fillRect(sx, sy + TS - 7, TS, 2); }
+        if (at(x - 1, y) !== 'w') { g.fillStyle = 'rgba(8,20,28,.72)'; g.fillRect(sx, sy, 5, TS); g.fillStyle = 'rgba(120,220,230,.20)'; g.fillRect(sx + 5, sy, 2, TS); }
+        if (at(x + 1, y) !== 'w') { g.fillStyle = 'rgba(8,20,28,.62)'; g.fillRect(sx + TS - 5, sy, 5, TS); g.fillStyle = 'rgba(120,220,230,.14)'; g.fillRect(sx + TS - 7, sy, 2, TS); }
+        if (at(x, y - 1) !== 'w') { g.fillStyle = 'rgba(210,245,248,.18)'; for (let k = 0; k < 3; k++) g.fillRect(sx + 6 + k * 15, sy + 7, 8, 1); }
+      }
+    }
+    // 4) 나무 버팀목 — 상단 벽에 기대어 선 갱도 지지틀 (정적 · 벽 레이어)
+    (z._timbers || []).forEach(([tx, ty]) => { const r = M.spr.timber; if (r) mineBlit(g, im, r, tx * TS + TS / 2 - r[2] / 2, (ty + 1) * TS + 14 - r[3], r[2], r[3]); });
+  };
+  /* 지하 광산 층 동적 데코 — 광석 맥 반짝임 · 횃불·랜턴 불빛 · 광차 · 지하 연못 발광 · 승강기 */
+  function drawMineFloorWorld(c, add, cx, cy, t, z, vis, s) {
+    const A2 = mineAtlas(); if (!A2) return;
+    const { M, im } = A2; const spr = M.spr || {};
+    // 광석 맥 (벽에 박힌 구리·철·금·자수정) + 반짝임
+    (z._oreVeins || []).forEach(([tx, ty, k], i) => {
+      const r = spr[k]; if (!r) return; const wx = tx * TS + TS / 2, wy = ty * TS + TS / 2 + 8;
+      if (!vis(wx, wy)) return;
+      add(wy, () => {
+        mineBlit(c, im, r, wx - cx - r[2] / 2, wy - cy - r[3] + 4, r[2], r[3]);
+        const tw = 0.5 + 0.5 * Math.sin(t * 2.6 + i * 1.9 + tx);
+        const col = k === 'ore_amethyst' ? '#e6c8ff' : k === 'ore_gold' ? '#fff0a0' : k === 'ore_copper' ? '#ffc28a' : '#e6eef8';
+        c.save(); c.globalAlpha = 0.3 + 0.7 * tw; c.fillStyle = col;
+        const px = Math.round(wx - cx), py = Math.round(wy - cy - r[3] + 8);
+        c.fillRect(px - 8, py, 3, 3); c.fillRect(px + 6, py + 9, 2, 2); c.fillStyle = '#fff'; c.fillRect(px - 8, py, 1, 1); c.restore();
+      });
+    });
+    // 횃불 (상·좌·우 벽) — 불꽃 일렁임 + 주황빛 웅덩이
+    (z._torches || []).forEach(([tx, ty], i) => {
+      const r = spr.torch; if (!r) return; const wx = tx * TS + TS / 2, wy = ty * TS + TS / 2 + 6;
+      if (!vis(wx, wy)) return;
+      add(wy, () => {
+        const fl = 0.78 + 0.22 * Math.sin(t * 9 + i * 2.1);
+        const gx = wx - cx, gy = wy - cy - 12;
+        const gr = c.createRadialGradient(gx, gy, 2, gx, gy, 98); gr.addColorStop(0, `rgba(255,176,84,${0.32 * fl})`); gr.addColorStop(1, 'rgba(255,140,40,0)');
+        c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = gr; c.beginPath(); c.arc(gx, gy, 98, 0, 7); c.fill(); c.restore();
+        mineBlit(c, im, r, wx - cx - r[2] / 2, wy - cy - r[3] + 6 + Math.sin(t * 7 + i) * 0.8, r[2], r[3]);
+        c.fillStyle = `rgba(255,232,128,${0.55 + 0.35 * Math.sin(t * 11 + i * 1.3)})`; c.fillRect(Math.round(gx - 1), Math.round(gy - 14), 3, 4);
+      });
+    });
+    // 랜턴 (하단 벽) — 은은한 노란 불빛
+    (z._lanterns || []).forEach(([tx, ty], i) => {
+      const r = spr.lantern; if (!r) return; const wx = tx * TS + TS / 2, wy = ty * TS + TS / 2 + 4;
+      if (!vis(wx, wy)) return;
+      add(wy, () => {
+        const fl = 0.8 + 0.2 * Math.sin(t * 5 + i * 1.7);
+        const gx = wx - cx, gy = wy - cy - 4;
+        const gr = c.createRadialGradient(gx, gy, 2, gx, gy, 74); gr.addColorStop(0, `rgba(255,214,120,${0.26 * fl})`); gr.addColorStop(1, 'rgba(255,190,70,0)');
+        c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = gr; c.beginPath(); c.arc(gx, gy, 74, 0, 7); c.fill(); c.restore();
+        mineBlit(c, im, r, wx - cx - r[2] / 2, wy - cy - r[3] / 2 + Math.sin(t * 2.4 + i) * 1.2, r[2], r[3]);
+      });
+    });
+    // 광차 (레일 위)
+    (z._carts || []).forEach(([tx, ty], i) => {
+      const r = spr.cart; if (!r) return; const wx = tx * TS + TS / 2, wy = ty * TS + TS / 2 + 20;
+      if (!vis(wx, wy)) return;
+      add(wy, () => {
+        mineBlit(c, im, r, wx - cx - r[2] / 2, wy - cy - r[3] + 4, r[2], r[3]);
+        if (Math.sin(t * 2.2 + i) > 0.7) { c.fillStyle = 'rgba(206,168,255,.9)'; c.fillRect(Math.round(wx - cx + 4), Math.round(wy - cy - 40), 3, 3); }
+      });
+    });
+    // 지하 연못 — 잔물결 반짝임 + 은은한 청록 발광 (발광은 연못 전체에 한 번만)
+    const pondT = z._pond || [];
+    if (pondT.length) {
+      let px0 = 0, py0 = 0; pondT.forEach(([tx, ty]) => { px0 += tx * TS + TS / 2; py0 += ty * TS + TS / 2; });
+      const pcx = px0 / pondT.length, pcy = py0 / pondT.length;
+      const spanX = Math.max.apply(null, pondT.map(([tx]) => tx)) - Math.min.apply(null, pondT.map(([tx]) => tx));
+      const spanY = Math.max.apply(null, pondT.map(([, ty]) => ty)) - Math.min.apply(null, pondT.map(([, ty]) => ty));
+      if (vis(pcx, pcy)) add(1, () => {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 1.8);
+        const gx = pcx - cx, gy = pcy - cy; const rad = Math.max(spanX, spanY) * TS * 0.62 + 60;
+        c.save(); c.globalCompositeOperation = 'lighter';
+        const gr = c.createRadialGradient(gx, gy, 6, gx, gy, rad); gr.addColorStop(0, `rgba(80,200,215,${0.10 + 0.05 * pulse})`); gr.addColorStop(1, 'rgba(60,160,200,0)');
+        c.fillStyle = gr; c.beginPath(); c.arc(gx, gy, rad, 0, 7); c.fill(); c.restore();
+      });
+      pondT.forEach(([tx, ty], i) => {
+        const wx = tx * TS + TS / 2, wy = ty * TS + TS / 2; if (!vis(wx, wy)) return;
+        add(2, () => {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 1.9 + tx * 0.9 + ty * 0.7 + i);
+          const gx = wx - cx, gy = wy - cy;
+          c.fillStyle = `rgba(190,246,250,${0.3 + 0.35 * pulse})`; c.fillRect(Math.round(gx + 6), Math.round(gy - 8 + Math.sin(t * 2 + i) * 2), 7, 2);
+          c.fillRect(Math.round(gx - 10), Math.round(gy + 8 - Math.sin(t * 1.6 + i) * 2), 5, 2);
+        });
+      });
+    }
+  }
   A.drawWorld = function (c, add, cx, cy, t) {
     const s = st(); if (!s) return; const z = Wd.ZONES[s.zone]; if (!z || z.interior) return;
     const sz = G.viewSize(), zoom = G.zoom(); const vw = sz[0] / zoom, vh = sz[1] / zoom;
@@ -2199,10 +2367,25 @@ window.AS100 = (function () {
       if (vis(21 * TS, 21 * TS)) add(21 * TS + 20, () => { Wd.drawProp(c, { type: 'boat', tx: 20, ty: 21 }, t, s.season, cx, cy); chip(c, '⛵ 항구로 돌아가기', 21 * TS + TS / 2 - cx, 21 * TS + 58 - cy, 'rgba(224,244,255,.95)', '#1f5a72', '#4a8fa8'); });
     }
     if (/^mine_f|^ruins_f/.test(zv)) {
-      (z.exits || []).forEach(e => { const x = e.tx * TS + TS / 2, y = e.ty * TS + TS; if (!vis(x, y)) return; add(y + 1, () => { drawLadder(c, x - cx, y - cy); chip(c, e.ty < 5 ? '⬆ 올라가기' : '⬇ 내려가기', x - cx, y + 12 - cy, 'rgba(250,238,210,.92)'); }); });
+      drawMineFloorWorld(c, add, cx, cy, t, z, vis, s);   // v1.3.3 — 광석 맥·횃불·랜턴·광차·연못 발광
+      (z.exits || []).forEach(e => {
+        const x = e.tx * TS + TS / 2, y = e.ty * TS + TS; if (!vis(x, y)) return;
+        const isLift = !!(z._floor && z._floor.kind === 'mine' && e.ty < 5);   // v1.3.3 — 광산 상행 출구는 승강기 아트 + 승하강 연출
+        if (isLift) {
+          add(y + 1, () => {
+            const A2 = mineAtlas(); const r = A2 && A2.M.spr.elevator;
+            const ex = x - cx, ey = y - cy;
+            const pul = 0.5 + 0.5 * Math.sin(t * 2.2);
+            const gr = c.createRadialGradient(ex, ey - 58, 4, ex, ey - 58, 92); gr.addColorStop(0, `rgba(255,200,110,${0.22 + 0.12 * pul})`); gr.addColorStop(1, 'rgba(255,170,60,0)');
+            c.save(); c.globalCompositeOperation = 'lighter'; c.fillStyle = gr; c.beginPath(); c.arc(ex, ey - 58, 92, 0, 7); c.fill(); c.restore();
+            if (A2 && r) mineBlit(c, A2.im, r, ex - r[2] / 2, ey - r[3] + 6, r[2], r[3]); else drawLadder(c, ex, ey);
+            chip(c, '🛗 승강기 — 위층으로', ex, ey + 12, 'rgba(250,238,210,.94)');
+          });
+          return;
+        }
+        add(y + 1, () => { drawLadder(c, x - cx, y - cy); chip(c, e.ty < 5 ? '⬆ 올라가기' : '⬇ 내려가기', x - cx, y + 12 - cy, 'rgba(250,238,210,.92)'); });
+      });
       (z._digs || []).forEach((d, i) => { if (s.digs[zv + ':' + i]) return; const x = d[0] * TS + TS / 2, y = d[1] * TS + TS / 2 + 10; if (!vis(x, y)) return; add(y, () => drawMound(c, x - cx, y - cy, t)); });
-      // 야광 버섯 장식
-      if (vis(6 * TS, 6 * TS)) add(1, () => { for (let i = 0; i < 6; i++) { const x = (4 + i * 3) * TS - cx, y = (3 + (i % 2) * 2) * TS - cy; c.fillStyle = `rgba(150,220,255,${0.25 + 0.2 * Math.sin(t * 2 + i)})`; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); } });
     }
     if (zv === 'square' && s.monument) {
       const x = 17.5 * TS, y = 18 * TS; if (vis(x, y)) add(y, () => { const sx = x - cx, sy = y - cy; c.fillStyle = 'rgba(20,26,12,.25)'; c.beginPath(); c.ellipse(sx, sy, 26, 7, 0, 0, 7); c.fill(); c.fillStyle = '#c9c2b2'; c.fillRect(sx - 18, sy - 22, 36, 22); c.fillStyle = '#e8e2d2'; c.fillRect(sx - 14, sy - 22, 28, 4); emoji(c, s.monument === 'clock' ? '🕰️' : '🌸', sx, sy - 46 + Math.sin(t * 1.5) * 2, 40); chip(c, s.monument === 'clock' ? '황금 시계' : '벚꽃 기념상', sx, sy + 14, 'rgba(255,244,200,.96)', '#7a5a10', '#c9a040'); });

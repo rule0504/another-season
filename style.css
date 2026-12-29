@@ -1361,3 +1361,7 @@ body.dlg-open #pad, body.dlg-open #pad *, body.dlg-open #hud, body.dlg-open #hud
 .coop-vote.yes{border-color:#6aa860;background:#e3f7d8;color:#2c5a22}
 .coop-note{font-size:11px;color:#6a4a2a;line-height:1.45}
 .coop-btns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+/* v1.3.3 — 자석 픽업으로 아이템이 핫바에 들어올 때 슬롯 반짝임 · 상점 창 카운터 주인 대화 버튼 */
+@keyframes hbPulse{0%{transform:scale(.82);box-shadow:0 0 0 0 rgba(255,220,120,.95),0 0 14px rgba(255,214,110,.95)}55%{transform:scale(1.08);box-shadow:0 0 0 5px rgba(255,220,120,0),0 0 10px rgba(255,214,110,.7)}100%{transform:none}}
+.slot.hb-pulse{animation:hbPulse .52s ease-out}
+.panel-foot .keeper-talk{flex:none;margin-left:auto}

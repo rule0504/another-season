@@ -220,10 +220,12 @@ window.G = (function () {
   G.paused = paused;
 
   /* ═══════ ITEMS / GOLD / XP ═══════ */
+  let hbPulse = {};   // v1.3.3 — 방금 획득한 아이템 id → 획득 시각(ms) · buildHotbar 가 슬롯에 반짝임 클래스를 준다
   function addItem(id, n, opt) {
     if (!D.ITEMS[id]) return;
     state.inv[id] = (state.inv[id] || 0) + n;
     discover(id);
+    if (hbPulse) hbPulse[id] = (typeof performance !== 'undefined' ? performance.now() : Date.now());   // v1.3.3 핫바 슬롯 반짝임
     if (!opt || !opt.silent) toastItem(id, n);
   }
   function toastItem(id, n) { const it = D.ITEMS[id]; UI.toast(`${it.emoji} ${it.name}${n > 1 ? ' ×' + n : ''} 획득!`, 'good'); }
@@ -950,9 +952,33 @@ window.G = (function () {
   G.maxHp = maxHp;
 
   /* ═══════ ACTIONS ═══════ */
+  /* v1.3.3 — 근무·작업 중인 NPC 와도 대화가 되게 접근 범위를 넓힌다
+     · 야외: 88px (작업 스팟에 서 있는 주민 · 출퇴근/근무 중 keeper 포함)
+     · 실내 카운터 뒤 keeper: 120px, 카운터(상점·조리 핫스팟)를 사이에 둔 자리라면 최대 156px
+       (카운터 핫스팟 사각형의 1칸 바깥에 서 있고, 그 카운터가 keeper 타일과 맞닿아 있을 때만) */
+  function keeperReach(n) {
+    const z = zc(); let reach = 120;
+    if (!z || !z.interior || !n.keeper) return reach;
+    const ktx = n.tx != null ? n.tx : Math.floor(n.x / TS), kty = n.ty != null ? n.ty : Math.floor((n.y - 10) / TS);
+    const ptx = Math.floor(state.px / TS), pty = Math.floor((state.py - 4) / TS);
+    (z.hotspots || []).forEach(hs => {
+      const w = hs.w || 1, h = hs.h || 1;
+      const nearKeeper = ktx >= hs.tx - 1 && ktx <= hs.tx + w && kty >= hs.ty - 1 && kty <= hs.ty + h;
+      const nearPlayer = ptx >= hs.tx - 1 && ptx <= hs.tx + w && pty >= hs.ty - 1 && pty <= hs.ty + h;
+      if (nearKeeper && nearPlayer) reach = Math.max(reach, 156);
+    });
+    return reach;
+  }
+  G.npcReach = function (n) { const z = zc(); return (z && z.interior) ? keeperReach(n) : 88; };
   function nearestNpc() {
-    const list = npcListForZone(); let best = null, bd = 70;
-    list.forEach(n => { const d = Math.hypot(n.x - state.px, n.y - state.py); if (d < bd) { bd = d; best = n; } });
+    const list = npcListForZone(); if (!list.length) return null;
+    const interior = !!(zc() && zc().interior);
+    let best = null, bd = 1e9;
+    list.forEach(n => {
+      const d = Math.hypot(n.x - state.px, n.y - state.py);
+      const lim = interior ? keeperReach(n) : 88;
+      if (d < lim && d < bd) { bd = d; best = n; }
+    });
     return best;
   }
   function nearestBuilding() {
@@ -1183,7 +1209,11 @@ window.G = (function () {
     // ① 주민 — v1.1.3: 건물 문 앞 타일(b.ix,b.iy)에 서서 문 쪽(위)을 보고 있으면, 주민이 곁에 있어도 문 안으로 들어가는 것을 우선한다
     const npc = nearestNpc();
     const doorB = npc ? zc().buildings.find(bb => bb.ix === Math.floor(state.px / TS) && bb.iy === Math.floor((state.py - 4) / TS)) : null;
-    if (npc && !(doorB && state.dir === 'up')) { UI.openDialogue(npc); return; }
+    /* v1.3.3 — 실내 카운터(상점·조리 핫스팟)를 정면으로 바라보고 있으면 카운터 메뉴가 먼저다.
+       대화는 카운터를 등지거나 옆에서 【행동】, 또는 상점 창의 「💬 대화」 버튼으로도 열 수 있다. */
+    const fhAct = zc().interior ? facingHotspot() : null;
+    const counterFirst = !!(npc && npc.keeper && fhAct && (fhAct.kind === 'shop' || fhAct.kind === 'cook'));
+    if (npc && !counterFirst && !(doorB && state.dir === 'up')) { UI.openDialogue(npc); return; }
     // ② 건물 문·게시판·상점
     const b = nearestBuilding(); if (b) { interactBuilding(b); return; }
     // ②a v1.0.0 확장 상호작용 (설비·가축·광산·축제·항해·온천·상점가구 등)
@@ -1406,8 +1436,8 @@ window.G = (function () {
     const perm = pr.wtier != null;   // v1.1.4 던전 보물상자는 1회성 (층 등급 보상)
     if (perm) { if (state.chests[key]) return; state.chests[key] = 1; }
     else { if (state.chests[key] === state.daysPlayed) return; state.chests[key] = state.daysPlayed; }
-    const got = [];
-    const grant = (id, n) => { addItem(id, n, { silent: true }); got.push(`${D.ITEMS[id].emoji} ${D.ITEMS[id].name}${n > 1 ? ' ×' + n : ''}`); };
+    const got = []; let gi = 0;
+    const grant = (id, n) => { addItem(id, n, { silent: true }); spawnPickupFx(id, n, pr.tx * TS + TS / 2, pr.ty * TS + TS / 2 + 18, gi++ % 6, 6); got.push(`${D.ITEMS[id].emoji} ${D.ITEMS[id].name}${n > 1 ? ' ×' + n : ''}`); };
     const wt = pr.wtier != null ? pr.wtier : (pr.deep ? 4 : 1);
     let wg = null; if (window.AS100 && window.AS100.grantWeapon) wg = window.AS100.grantWeapon(null, { tier: wt, silent: true });
     if (wg) got.push(`${wg.tierEmoji} ${wg.name} (6번 무기 칸 장착)`); else grant('starcrystal', 1);
@@ -1422,12 +1452,13 @@ window.G = (function () {
     let n = 1; if (perk('farm4a')) n += 1; if (perk('farm8b') && chance(0.2)) n *= 2;
     if (perk('farm12a') && chance(0.05)) { n += 5; UI.toast(`🥕 전설 거대 작물 등장! ${c.name}이(가) 거대하게 자랐어요!`, 'gold'); }
     let v100t = ''; if (window.AS100 && window.AS100.onHarvest) { const h = window.AS100.onHarvest(key, plot, c); if (h) { n += (h.n || 0); v100t = h.text || ''; } }
-    addItem(c.item, n, { silent: true });
-    if (perk('farm8a') && chance(0.3)) { addItem(c.seed, 1, { silent: true }); UI.toast('🌰 씨앗 환급! 씨앗 1개를 돌려받았어요', 'good'); }
+    const [ptx, pty] = keyCoords(key);
+    addItem(c.item, n, { silent: true }); spawnPickupFx(c.item, n, ptx * TS + TS / 2, pty * TS + TS / 2 + 16, 0, 2);
+    if (perk('farm8a') && chance(0.3)) { addItem(c.seed, 1, { silent: true }); spawnPickupFx(c.seed, 1, ptx * TS + TS / 2, pty * TS + TS / 2 + 16, 1, 2); UI.toast('🌰 씨앗 환급! 씨앗 1개를 돌려받았어요', 'good'); }
     xp('farm', 12); UI.toast(`${c.emoji} ${c.name} ${n}개 수확!${v100t ? ' ' + v100t : ''} (+${12} 농사 XP)`, 'good');
     if (c.regrow) { plot.grown = Math.max(0, c.days - 2); plot.water = false; }
     else { state.soil[key] = { tilled: true, water: false, crop: null, grown: 0, wilt: false }; }
-    const [ptx, pty] = keyCoords(key); swing('hoe', ptx, pty);
+    swing('hoe', ptx, pty);
     save(); G.buildHotbar();
   }
   /* ── v0.2.8 도끼 나무 벌목 (도끼 티어 4→3→2→1타 · 별빛 신목 +1타 · 그루터기 2타) ── */
@@ -1473,20 +1504,22 @@ window.G = (function () {
       G.treeFalls = G.treeFalls || {};
       G.treeFalls[t.key] = { t: 0, dur: 0.55, sp: t.sp, tx: t.tx, ty: t.ty, dir: Math.random() < 0.5 ? -1 : 1 };
       const drops = rollTreeDrops(sp, t.big);
-      const parts = drops.map(d => { addItem(d.id, d.n, { silent: true }); return `${D.ITEMS[d.id].emoji}${D.ITEMS[d.id].name}×${d.n}`; });
+      const parts = drops.map((d, di) => { addItem(d.id, d.n, { silent: true }); spawnPickupFx(d.id, d.n, t.tx * TS + TS / 2, t.ty * TS + TS / 2 + 16, di, drops.length); return `${D.ITEMS[d.id].emoji}${D.ITEMS[d.id].name}×${d.n}`; });
       xp('ranch', t.big ? 24 : 14);
       UI.toast(`🪵 ${sp.name} 벌목 완성! ${parts.join(' ')} — 그루터기가 남았어요 (두어 번 더 치면 파낼 수 있어요)`, 'good');
     } else if (t.stage === 1) {
       // 묘목 → 뿌고 빈 땅 (씨앗 일부 회수 · 며칠 뒤 다시 나거나 다시 심기 가능)
       setTreeRec(z, t.tx, t.ty, { sp: t.sp, st: -1, hp: 0, day: state.daysPlayed });
-      addItem('branch', 1, { silent: true }); if (chance(0.35)) addItem(sp.seed, 1, { silent: true });
+      addItem('branch', 1, { silent: true }); spawnPickupFx('branch', 1, t.tx * TS + TS / 2, t.ty * TS + TS / 2 + 16, 0, 2);
+      if (chance(0.35)) { addItem(sp.seed, 1, { silent: true }); spawnPickupFx(sp.seed, 1, t.tx * TS + TS / 2, t.ty * TS + TS / 2 + 16, 1, 2); }
       xp('ranch', 4);
       UI.toast(`🌱 ${sp.name} 묘목을 뽑았어요 (나뭇가지 · 며칠 지나면 부근에 다시 돋아요)`, '');
     } else {
       // 그루터기 파기 → 빈 땅 (자유 경작 가능)
       setTreeRec(z, t.tx, t.ty, { sp: t.sp, st: -1, hp: 0, day: state.daysPlayed });
       const wood = 1 + (perk('ranch4b') ? 1 : 0);
-      addItem('wood', wood, { silent: true }); if (chance(0.4)) addItem('branch', 1, { silent: true });
+      addItem('wood', wood, { silent: true }); spawnPickupFx('wood', wood, t.tx * TS + TS / 2, t.ty * TS + TS / 2 + 16, 0, 2);
+      if (chance(0.4)) { addItem('branch', 1, { silent: true }); spawnPickupFx('branch', 1, t.tx * TS + TS / 2, t.ty * TS + TS / 2 + 16, 1, 2); }
       xp('ranch', 6);
       UI.toast(`🪓 그루터기를 팠어요! 통나무 ×${wood} — 이제 빈 풀밭, 곡이로 자유롭게 갈 수 있어요!`, 'good');
     }
@@ -1508,11 +1541,11 @@ window.G = (function () {
     state.rockGone[key] = 1; G.rockHit[key] = 0;
     const drops = kind === 'star' ? rollStarDrops() : kind === 'ore' ? rollOreDrops() : rollRockDrops();
     const parts = [];
-    drops.forEach(d => { const c = d.n * (((perk('mine4a') && chance(0.25)) || (window.AS100 && window.AS100.oreDouble && window.AS100.oreDouble())) ? 2 : 1); addItem(d.id, c, { silent: true }); parts.push(`${D.ITEMS[d.id].emoji}${D.ITEMS[d.id].name}×${c}`); });
+    drops.forEach((d, di) => { const c = d.n * (((perk('mine4a') && chance(0.25)) || (window.AS100 && window.AS100.oreDouble && window.AS100.oreDouble())) ? 2 : 1); addItem(d.id, c, { silent: true }); spawnPickupFx(d.id, c, r[0] * TS + TS / 2, r[1] * TS + TS / 2 + 16, di, drops.length); parts.push(`${D.ITEMS[d.id].emoji}${D.ITEMS[d.id].name}×${c}`); });
     xp('mine', kind === 'rock' ? 12 : 22);
     UI.toast(`⛏️ ${kind === 'star' ? '별빛 광맥' : kind === 'ore' ? '고급 광맥' : '바위'}을 캤다! ${parts.join(' ') || '아무것도 나오지 않았다'}`, 'good');
     if (window.AS100 && window.AS100.onMine) window.AS100.onMine(kind);
-    save();
+    save(); G.buildHotbar();
   }
   function rollRockDrops() {
     const out = []; const push = (id, n) => { const e = out.find(x => x.id === id); if (e) e.n += n; else out.push({ id, n }); };
@@ -1549,21 +1582,23 @@ window.G = (function () {
     if (hits + 1 < need) { G.chopHits = G.chopHits || {}; G.chopHits[key] = hits + 1; UI.toast(`🪓 통나무에 도끼 자국이 났어요! (${hits + 1}/${need}) 한 번 더!`, ''); return; }
     state.rockGone[key] = 1; if (G.chopHits) G.chopHits[key] = 0;
     let wood = 2 + (perk('ranch4b') ? 1 : 0); if (kind === 'big') wood += 3;
-    addItem('wood', wood, { silent: true }); if (chance(0.6)) addItem('branch', 1, { silent: true });
+    addItem('wood', wood, { silent: true }); spawnPickupFx('wood', wood, p[0] * TS + TS / 2, p[1] * TS + TS / 2 + 16, 0, 3);
+    if (chance(0.6)) { addItem('branch', 1, { silent: true }); spawnPickupFx('branch', 1, p[0] * TS + TS / 2, p[1] * TS + TS / 2 + 16, 1, 3); }
     let extra = '';
-    if (kind === 'big') { const hw = 1 + (chance(0.5) ? 1 : 0); addItem('hardwood', hw, { silent: true }); extra = ` + 단단한 통나무 ×${hw}`; }
-    xp('ranch', kind === 'big' ? 18 : 10); UI.toast(`🪵 ${kind === 'big' ? '고급 통나무 벌목' : '벌목'} 완료! 통나무 ×${wood}${extra} 획득 (+${kind === 'big' ? 18 : 10} 목축·채집 XP)`, 'good'); save();
+    if (kind === 'big') { const hw = 1 + (chance(0.5) ? 1 : 0); addItem('hardwood', hw, { silent: true }); spawnPickupFx('hardwood', hw, p[0] * TS + TS / 2, p[1] * TS + TS / 2 + 16, 2, 3); extra = ` + 단단한 통나무 ×${hw}`; }
+    xp('ranch', kind === 'big' ? 18 : 10); UI.toast(`🪵 ${kind === 'big' ? '고급 통나무 벌목' : '벌목'} 완료! 통나무 ×${wood}${extra} 획득 (+${kind === 'big' ? 18 : 10} 목축·채집 XP)`, 'good'); save(); G.buildHotbar();
   }
   function pickupForage(fg) {
     const z = zc(); const it = D.ITEMS[fg.f.item];
     let n = 1; if (perk('ranch4a')) n += 1;
     const rare = ['honey', 'blossom', 'lavender', 'mushroom', 'berry'].includes(fg.f.item);
     if (perk('ranch8a') && rare && chance(0.5)) n *= 2;
-    addItem(fg.f.item, n, { silent: true });
-    if (perk('ranch12a')) { const seeds = Object.values(D.CROPS).filter(c => c.season === state.season); const sd = seeds[Math.floor(Math.random() * seeds.length)].seed; addItem(sd, 1, { silent: true }); UI.toast('🌳 숲의 축복: 씨앗 1개도 얻었어요', 'good'); }
+    const fwx = fg.f.tx * TS + TS / 2, fwy = fg.f.ty * TS + TS / 2 + 16;
+    addItem(fg.f.item, n, { silent: true }); spawnPickupFx(fg.f.item, n, fwx, fwy, 0, 2);
+    if (perk('ranch12a')) { const seeds = Object.values(D.CROPS).filter(c => c.season === state.season); const sd = seeds[Math.floor(Math.random() * seeds.length)].seed; addItem(sd, 1, { silent: true }); spawnPickupFx(sd, 1, fwx, fwy, 1, 2); UI.toast('🌳 숲의 축복: 씨앗 1개도 얻었어요', 'good'); }
     if (perk('ranch12b') && state.flags.firstForageDay !== state.daysPlayed) { state.flags.firstForageDay = state.daysPlayed; gold(100); UI.toast('🎁 대자연의 선물: +100 G', 'gold'); }
     state.forageGone[z.id + ':' + fg.i] = 1; xp('ranch', 8);
-    UI.toast(`${it.emoji} ${it.name}${n > 1 ? ' ×' + n : ''} 채집! (+8 목축·채집 XP)`, 'good'); save();
+    UI.toast(`${it.emoji} ${it.name}${n > 1 ? ' ×' + n : ''} 채집! (+8 목축·채집 XP)`, 'good'); save(); G.buildHotbar();
   }
   /* ── v1.1.4 무기 20종 전투 (직검·단검·둔기·원거리) ── 곡격 간격(atkCd)·치명·기절·넉배·투사체 */
   let atkCd = 0, shots = [];
@@ -1643,7 +1678,7 @@ window.G = (function () {
     if (s.hp <= 0) {
       s.alive = false; state.slimeDead['s' + state.zone + ':' + s.i] = 1;
       if (window.AS100 && window.AS100.onMonsterKill && window.AS100.onMonsterKill(s)) { save(); return; }
-      const n = 1 + (chance(0.4) ? 1 : 0); addItem('slimegel', n, { silent: true });
+      const n = 1 + (chance(0.4) ? 1 : 0); addItem('slimegel', n, { silent: true }); spawnPickupFx('slimegel', n, s.x, s.y + 6, 0, 1);
       const wd = weaponDef();
       const g = Math.round((12 + (wd ? wd.dmg : 1) * 2) * (perk('combat8b') ? 1.25 : 1)); gold(g); xp('combat', 15);
       let extra = '';
@@ -1652,7 +1687,7 @@ window.G = (function () {
         const got = window.AS100.grantWeapon(null, { tier: 1, silent: true });
         if (got) extra = ` · ${got.tierEmoji} ${got.name} 드롭! (6번 무기 칸 장착)`;
       }
-      UI.toast(`🗡 ${s.name || '슬라임'} 처치! 슬라임 젤 ×${n}, +${g} G (+15 전투 XP)${extra}`, 'good'); save();
+      UI.toast(`🗡 ${s.name || '슬라임'} 처치! 슬라임 젤 ×${n}, +${g} G (+15 전투 XP)${extra}`, 'good'); save(); G.buildHotbar();
     } else UI.toast(`🗡 ${crit ? '치명타! ' : ''}${label || '공격'} 피해! (${s.name || '슬라임'} 체력 ${Math.max(0, Math.ceil(s.hp))}/${mx}${s.stun > 0 ? ' · 💫 기절' : ''})`, '');
   }
   G.strikeMonster = function (i, dmg, label, crit) {
@@ -1782,6 +1817,7 @@ window.G = (function () {
     updateShots(dt);
     // particles & fireflies
     updateParticles(dt);
+    updatePickups(dt);
   }
   /* ═══════ v0.2.8 NPC 자연 보행 — v1.1.9: 건물·물·나무·바위·경작지·고체 설비를 피해 4방향 격자 BFS 길찾기로 산책.
      · 도착 판정: 남은 거리 ≤ 한 스텝(36·dt)이면 즉시 목표 좌표로 정확히 스냅 → 오버슈트·제자리 진동 0
@@ -1940,8 +1976,10 @@ window.G = (function () {
   }
   function updateParticles(dt) {
     if (!state) return;
-    const wantPetals = state.season === 0 ? 26 : state.season === 2 ? 12 : state.season === 3 ? 40 : 6;
-    const rain = state.weather === 'rain';
+    const floorZone = !!(zc() && zc()._floor);   // v1.3.3 — 지하 광산·유적 안에는 꽃잎·반엽·눈·비가 날리지 않는다
+    if (floorZone) particles.length = 0;        // 밖에서 따라 들어온 꽃잎·비도 바로 지운다
+    const wantPetals = floorZone ? 0 : (state.season === 0 ? 26 : state.season === 2 ? 12 : state.season === 3 ? 40 : 6);
+    const rain = state.weather === 'rain' && !floorZone;
     while (particles.length > 90) particles.shift();
     const vwz = VW(), vhz = VH();
     if (Math.random() < dt * wantPetals * 0.9) particles.push({ k: state.season === 3 ? 'snow' : state.season === 2 ? 'leaf' : 'petal', x: Math.random() * vwz + 40, y: -12, vx: rnd(-22, 22), vy: rnd(26, 54), r: Math.random() * 6, s: rnd(0.7, 1.3) });
@@ -1962,6 +2000,80 @@ window.G = (function () {
     });
   }
   G.fxCount = () => fxParticles.length;
+
+  /* ═══════ v1.3.3 아이템 드롭 → 자석 픽업 — 땅에 톡 떨어져 포물선으로 통통 튄 뒤 플레이어에게 쏙 빨려 들어간다 ═══════
+     · phase 0(튀김): 초기 속도와 중력으로 포물선, 바닥에 닿으면 작게 한 번 더 튄다 (popDur 0.25~0.4s)
+     · phase 1(자석): 플레이어 손 위치(px, py-26)로 가속하며 쏙 빨려 들어간다 (magDur 0.24s) */
+  let pickups = [];
+  function spawnPickupFx(id, n, wx, wy, idx, total) {
+    if (!state || !D.ITEMS[id]) return;
+    if (wx == null || wy == null) { const [ftx, fty] = facingTile(); wx = ftx * TS + TS / 2; wy = fty * TS + TS / 2 + 14; }
+    n = n == null ? 1 : (n | 0 || 1); idx = idx || 0; total = total || 1;
+    const side = total > 1 ? ((idx / (total - 1)) - 0.5) : 0;         // 여러 개면 좌우로 흩어져 떨어진다
+    const ang = -Math.PI / 2 + side * 1.15 + (Math.random() - 0.5) * 0.3;
+    const sp = 74 + Math.random() * 44;
+    pickups.push({
+      id, n, x: wx + (Math.random() - 0.5) * 12, y: wy + (Math.random() - 0.5) * 8,
+      vx: Math.cos(ang) * sp * (0.62 + Math.abs(side) * 0.45), vy: Math.sin(ang) * sp - 20,
+      ground: wy, t: 0, popDur: 0.27 + Math.random() * 0.11, magDur: 0.24, phase: 0,
+      rot: (Math.random() - 0.5) * 2.2, spin: (Math.random() - 0.5) * 7, size: 27,
+    });
+    while (pickups.length > 48) pickups.shift();
+  }
+  function updatePickups(dt) {
+    if (!pickups.length) return;
+    const curx = state.px, cury = state.py - 26;
+    pickups.forEach(p => {
+      p.t += dt; p.rot += p.spin * dt;
+      if (p.phase === 0) {
+        p.x += p.vx * dt; p.vy += 540 * dt; p.y += p.vy * dt;
+        if (p.y > p.ground && p.vy > 0) { p.y = p.ground; p.vy = -p.vy * 0.4; p.vx *= 0.5; p.spin *= 0.55; }   // 통통 튀기
+        if (p.t >= p.popDur) { p.phase = 1; p.t = 0; p.mx = p.x; p.my = p.y; }
+      } else {
+        const u = Math.min(1, p.t / p.magDur); const e = u * u * (3 - 2 * u);     // 가속하며 쏙
+        p.x = p.mx + (curx - p.mx) * e; p.y = p.my + (cury - p.my) * e - Math.sin(u * Math.PI) * 7;
+        p.size = 27 * (1 - 0.52 * e);
+        if (u >= 1) p.done = true;
+      }
+    });
+    pickups = pickups.filter(p => !p.done);
+  }
+  /* 아이템 아이콘을 캠버스에 그린다 (아이콘 아틀라스 → 작물 시트 → 이모지 순) */
+  function drawItemIconCanvas(c, id, cx, cy, size) {
+    const it = D.ITEMS[id]; const nm = SP.itemIcon(id);
+    if (nm && SP.hasIcon(nm)) { SP.drawIcon(c, nm, cx, cy, size); return; }
+    if (it && it.cat === 'crop') {
+      const r = SP.CROP_ORDER.indexOf(id);
+      if (r >= 0) { const im = SP.img('crops'); if (im && im.naturalWidth) { c.drawImage(im, 3 * 48, r * 48, 48, 48, Math.round(cx - size / 2), Math.round(cy - size / 2), Math.round(size), Math.round(size)); return; } }
+    }
+    c.font = Math.round(size * 0.82) + 'px "Apple Color Emoji","Noto Color Emoji",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(it ? it.emoji : '📦', cx, cy + 1);
+  }
+  function drawPickups(c, cx, cy, t) {
+    if (!pickups.length) return;
+    pickups.forEach(p => {
+      const x = Math.round(p.x - cx), y = Math.round(p.y - cy);
+      if (p.phase === 0) {
+        const gy = Math.round(p.ground - cy), h = Math.max(0, p.ground - p.y);
+        c.save(); c.globalAlpha = Math.max(0.07, 0.3 - h * 0.006); c.fillStyle = '#1a1208';
+        c.beginPath(); c.ellipse(Math.round(p.x - cx), gy + 3, Math.max(5, 12 - h * 0.07), 3.4, 0, 0, 7); c.fill(); c.restore();
+      }
+      const al = p.phase === 1 ? Math.max(0.2, 1 - (p.t / p.magDur) * 0.7) : 1;
+      const rr = p.size * 0.56;
+      c.save(); c.globalAlpha = al; c.translate(x, y); if (p.phase === 0) c.rotate(p.rot);
+      c.save(); c.beginPath(); c.arc(0, 0, rr, 0, 7); c.clip();
+      drawItemIconCanvas(c, p.id, 0, 0, p.size * 1.16);   // 아이콘 셀의 네모 카드를 둥근 토큰으로
+      c.restore();
+      c.strokeStyle = 'rgba(255,246,208,.95)'; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, rr, 0, 7); c.stroke();
+      c.strokeStyle = 'rgba(90,56,24,.55)'; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, rr + 1.2, 0, 7); c.stroke();
+      c.restore();
+      if (p.phase === 0 && Math.sin(t * 18 + p.x * 0.3) > 0.55) { c.fillStyle = 'rgba(255,250,210,.95)'; c.fillRect(x + 8, y - 12, 3, 3); c.fillRect(x + 11, y - 15, 2, 2); }
+      if (p.phase === 1 && p.t < 0.06) { c.fillStyle = 'rgba(255,244,190,.9)'; c.beginPath(); c.arc(p.mx - cx, p.my - cy, 9, 0, 7); c.fill(); }
+    });
+  }
+  G.spawnPickupFx = spawnPickupFx;
+  G.pickupsCount = () => pickups.length;
+  G.pickups = () => pickups.map(p => ({ id: p.id, n: p.n, x: Math.round(p.x), y: Math.round(p.y), phase: p.phase, t: Math.round(p.t * 1000) / 1000 }));
 
   /* ═══════ CHAR DRAWING (U1 32-bit pixel sprites — v0.2.4: 12 preset farmers × 4 dirs) ═══════ */
   const SP = window.AS_SPRITE;
@@ -2140,6 +2252,8 @@ window.G = (function () {
       c.restore();
     });
     items.sort((a, b) => a.y - b.y).forEach(it => it.fn());
+    // v1.3.3 자석 픽업 — 세계 위에 그린다 (플레이어 발밑 아이콘이 빨려 들어오는 연출)
+    drawPickups(c, cx, cy, t);
     // 도구 타격 파편/물방울 (월드 좌표)
     drawFx(c, cx, cy);
     // rain / petals / snow (screen space)
@@ -2244,6 +2358,7 @@ window.G = (function () {
       items.push({ y: state.py, fn: () => { c.save(); c.translate(state.px - cx, state.py - cy); drawChar(c, state.p, animT, moving, state.dir, INT_CHAR, { action: G.action }); drawHeld(c, t, INT_CHAR); c.restore(); } });
     }
     items.sort((a, b) => a.y - b.y).forEach(it => it.fn());
+    drawPickups(c, cx, cy, t);   // v1.3.3 자석 픽업
     // 상호작용 포인트: 반짝임 + 가까우면 라벨 칩 (v1.0.5: 가구·캐릭터에 가리지 않게 맨 위에 그린다)
     const ptx = Math.floor(state.px / TS), pty = Math.floor((state.py - 4) / TS);
     (z.hotspots || []).forEach((hs, i) => {
@@ -2699,7 +2814,8 @@ window.G = (function () {
         html += mkSlot(k, ic + badge, sw ? `${sw.tierEmoji} ${sw.tierName} · ${sw.name} · ${sw.desc} · ${sw.from}` : '무기 (아직 없음) — 헌터 길드 상점 · 광산 보물상자', 'filled sword' + (sw ? ' wt' + sw.tier : ' empty'));
       } else if (e && e.k === 'item') {
         const it = D.ITEMS[e.id]; const n = state.inv[e.id] || 0;
-        html += mkSlot(k, SPx.itemIconHtml(e.id, 34) + `<span class="cnt">${n > 99 ? '99+' : n}</span>`, `${it.name} ×${n}`, 'filled item');
+        const pulse = hbPulse[e.id] && ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - hbPulse[e.id] < 900);
+        html += mkSlot(k, SPx.itemIconHtml(e.id, 34) + `<span class="cnt">${n > 99 ? '99+' : n}</span>`, `${it.name} ×${n}`, 'filled item' + (pulse ? ' hb-pulse' : ''));
       } else {
         html += mkSlot(k, '', '빈 칸', 'item empty');
       }
@@ -2850,6 +2966,8 @@ window.G = (function () {
     setPos(tx, ty, zone) { if (zone) { state.zone = zone; G.onZoneEnter(zone); } state.px = tx * TS + TS / 2; state.py = ty * TS + TS / 2 + 12; state.dir = 'down'; npcCache.key = ''; },
     gotoSpot(zone, spot) { state.zone = zone; G.onZoneEnter(zone); const a = Wd.ZONES[zone].spots[spot]; state.px = a[0] * TS + TS / 2; state.py = a[1] * TS + TS / 2 + 12; state.dir = 'down'; npcCache.key = ''; },
     npcs() { return npcListForZone().map(n => ({ id: n.v.id, name: n.v.name, x: n.x, y: n.y, tx: n.tx, ty: n.ty, dir: n.dir, moving: !!n.moving, phase: n.phase || 0 })); },
+    nearestNpc() { const n = nearestNpc(); return n ? { id: n.v.id, name: n.v.name, keeper: !!n.keeper, d: Math.round(Math.hypot(n.x - state.px, n.y - state.py)), reach: G.npcReach(n) } : null; },   // v1.3.3 QA
+    facingHotspot() { const h = facingHotspot(); return h ? { id: h.id, kind: h.kind } : null; },   // v1.3.3 QA
     slimes() { return slimes.map(s => ({ i: s.i, x: s.x, y: s.y, hp: s.hp, maxHp: s.maxHp, alive: s.alive, kind: s.kind, boss: !!s.boss, name: s.name, dmg: s.dmg, stun: s.stun || 0 })); },
     shots() { return shots.map(p => ({ x: p.x, y: p.y, sw: p.sw && p.sw.id, life: p.life })); },
     atkCd() { return atkCd; },

@@ -56,6 +56,7 @@ window.AS_SPRITE = (function () {
       loadOne('weapons', ROOT + 'weapons.webp'),   // v1.1.4 — 무기 20종 아이콘 (4계열 × 5등급 · 48×48)
       loadOne('monsters', ROOT + 'monsters.webp'), // v1.1.4 — 던전 몹 12종 (잡몹 8종 64×64 + 보스 4종 128×128)
       loadOne('mine_entrance', ROOT + 'mine_entrance.webp'), // v1.3.2 — 별빛 언덕 북쪽 절벽 광산 동굴 입구 (나무 기둥·랜턴·동굴 아치·광산 레일 · 303×240)
+      loadOne('mine_tiles', ROOT + 'mine_tiles.webp'), // v1.3.3 — 광산 지하 층 리마스터 타일(바닥·암벽·연못) + 소품(광석 맥·나무 버팀목·광차·횃불·랜턴·승강기·레일)
     ];
     totalN = jobs.length;
     return Promise.all(jobs).then(() => {
