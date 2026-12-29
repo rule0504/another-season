@@ -1,4 +1,5 @@
-/* ══════════ 《어나더 시즌》 coop.js — v1.3.0 GitHub Pages 실시간 멀티플레이 (스타듀밸리식 코옵) ══════════
+/* ══════════ 《어나더 시즌》 coop.js — v1.3.1 GitHub Pages 실시간 멀티플레이 (스타듀밸리식 코옵) ══════════
+   · v1.3.1 핫픽스: 혼자하기(🌱 새로 시작 · 📖 불러오기 · 슬롯 선택)로 시작할 때는 타이틀 「👥 친구와 멀티」의 bootCoop·?room 자동 입장이 절대 실행되지 않는다 (cancelBoot·soloIntended).
    · Supabase Realtime WebSocket(Broadcast + Presence) + REST coop_rooms(공용 월드 저장) + 자동 리더 선출(Host Migration)
    · 공유(방 전체): 날짜·시간·날씨(리더 기준) · 농장 밭/작물/물주기/스프링클러 · 야외 채집·광석·나무 자원 · 건물/설비/가축 ·
      주민 NPC 위치·동선(같은 날짜/시간 → 같은 계산) · 잠자기 전원 동의 투표 · 연애/결혼 선점(takenPartners)
@@ -37,6 +38,8 @@ window.AS_COOP = (function () {
   /* ═══════ 상태 ═══════ */
   let room = null;      // 활성 방 런타임
   let bootCoop = false; // 타이틀 「👥 친구와 멀티」로 커스터마이즈 → 새 게임 뒤 coop 모달 열기
+  let soloIntended = false; // v1.3.1 — 혼자하기 경로(새로 시작·불러오기·슬롯)로 들어왔을 때 ?room 자동 입장·멀티 모달을 차단
+  let gameEnteredAt = 0; // v1.3.1 — 게임 진입 직후 잔여 click/pointer 가 HUD #coop-badge 에 닿아도 멀티 모달이 열리지 않게 하는 가드 시각
   let applying = false; // 원격 공유 월드 적용 중 (로컬 변경 감지 억제)
   let lastSharedJson = '';
   let modalOpen = false;
@@ -965,24 +968,34 @@ window.AS_COOP = (function () {
 
   /* ═══════ 타이틀 · 게임 시작 훅 ═══════ */
   function urlRoomCode() { try { return normCode(new URLSearchParams(location.search).get('room') || ''); } catch (e) { return ''; } }
+  /* v1.3.1 — 혼자하기 경로 진입 시 호출: 타이틀 「👥 친구와 멀티」가 남긴 bootCoop 을 지우고, 이후 ?room 자동 입장·멀티 모달을 막는다 */
+  function cancelBoot() { bootCoop = false; soloIntended = true; }
   function onTitleCoop() {
     if (!window.G) return;
+    soloIntended = false;   // v1.3.1 — 👥 친구와 멀티 경로에서만 멀티 자동 입장/모달 허용
     const rc = urlRoomCode();
     if (G().hasSave && G().hasSave()) {
       const metas = G().slotMetas ? G().slotMetas() : [];
       let i = metas.findIndex(Boolean); if (i < 0) i = 0;
       G().continueSlot(i);
-      setTimeout(() => { if (rc) joinRoom(rc, { role: 'guest' }); else openModal(); }, 420);
+      setTimeout(() => { if (rc) { if (!room) joinRoom(rc, { role: 'guest' }); } else openModal(); }, 420);
     } else {
       bootCoop = true; if (UI && UI._openCustomNew) UI._openCustomNew();
     }
   }
   function onNewGameStarted() {
-    if (bootCoop) { bootCoop = false; setTimeout(() => { const rc = urlRoomCode(); if (rc) joinRoom(rc, { role: 'guest' }); else openModal(); }, 420); return; }
-    const rc = urlRoomCode(); if (rc) setTimeout(() => joinRoom(rc, { role: 'guest' }), 420);
+    gameEnteredAt = Date.now();
+    // v1.3.1 — 혼자하기 경로(soloIntended) 또는 👥 친구와 멀티 경로(bootCoop)가 아니면 아무것도 하지 않는다
+    if (soloIntended || !bootCoop) { bootCoop = false; return; }
+    bootCoop = false;
+    setTimeout(() => {
+      const rc = urlRoomCode();
+      if (rc) joinRoom(rc, { role: 'guest' }); else openModal();
+    }, 420);
   }
   function onContinueStarted() {
-    if (suppressAutoJoin) return;
+    gameEnteredAt = Date.now();
+    if (suppressAutoJoin || soloIntended) return;
     const rc = urlRoomCode(); if (rc && !room) setTimeout(() => joinRoom(rc, { role: 'guest' }), 420);
   }
   function openModal() {
@@ -1003,7 +1016,7 @@ window.AS_COOP = (function () {
     document.addEventListener('click', e => {
       const t = e.target && e.target.closest ? e.target : null; if (!t) return;
       if (t.closest('#coop-copy')) { e.preventDefault(); e.stopPropagation(); if (room) copyText(WEB_URL + '?room=' + room.code); return; }
-      if (t.closest('#coop-badge')) { e.preventDefault(); if (!G().paused() || room || (UI && UI.modalName() === 'coop')) openModal(); return; }
+      if (t.closest('#coop-badge')) { e.preventDefault(); if (Date.now() - gameEnteredAt < 600) return; if (!G().paused() || room || (UI && UI.modalName() === 'coop')) openModal(); return; }
     });
     // 모달이 다른 모달로 바뀌면 modalOpen 정리
     setInterval(() => { if (modalOpen && window.UI && UI.modalName && UI.modalName() !== 'coop') modalOpen = false; }, 400);
@@ -1034,12 +1047,13 @@ window.AS_COOP = (function () {
     history: histRead, histRemove, createRoom, joinRoom, leaveRoom, openModal, requestSleep, claimPartner, partnerOf, isBlockedPartner,
     tableGet: restGet, snapshotShared, applyShared, applyPersonal, writePersonal, readPersonal,
     urlRoomCode, isMiniApp, copyText, renderModal,
+    bootFlags() { return { bootCoop, soloIntended, gameEnteredAt }; },
     roomShared() { return room ? clone(room.shared) : null; },
     setTableNotice(t) { tableNotice = t || ''; },
   };
 
   return {
-    init, openModal, createRoom, joinRoom, leaveRoom, onTitleCoop, onNewGameStarted, onContinueStarted,
+    init, openModal, createRoom, joinRoom, leaveRoom, onTitleCoop, onNewGameStarted, onContinueStarted, cancelBoot,
     inRoom, isLeader, isGuest: () => !!room && !isLeader(), holdTime: () => !!room && !isLeader(),
     isBlockedPartner, partnerOf, claimPartner, partnerLockText, requestSleep, hasMyVote, voteSummaryHtml, checkVotes,
     persistMine, onSlept, peerDrawables, updateBadge, renderModal, debug,

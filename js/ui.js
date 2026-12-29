@@ -41,6 +41,9 @@ window.UI = (function () {
   UI.clearToast = clearToast;
   const toast = UI.toast;
 
+  /* v1.3.1 — 혼자하기(새로 시작·불러오기·슬롯·뒤로) 경로에서는 타이틀 「👥 친구와 멀티」의 멀티 자동 입장/모달을 취소한다 */
+  function cancelCoopBoot() { try { if (window.AS_COOP && window.AS_COOP.cancelBoot) window.AS_COOP.cancelBoot(); } catch (e) { } }
+
   /* ═══════ MODAL CORE ═══════ */
   /* v1.1.4 — 터치 관통(Ghost click) 가드: 모달/대화창이 열린 직후 250ms 동안의 클릭은 내부 버튼돼도 무시 */
   const GUARD_MS = 250;
@@ -1056,7 +1059,7 @@ window.UI = (function () {
     const pv = $('#cust-preview');
     if (pv) pv.addEventListener('click', () => { cust.dir = DIR_ORDER[(DIR_ORDER.indexOf(cust.dir) + 1) % 4]; renderCustChips(); });
     ['in-name', 'in-farm'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('input', () => { el.value = el.value.slice(0, id === 'in-name' ? 8 : 10); }); });
-    $('#btn-cust-back').onclick = () => G().showScreen('title');
+    $('#btn-cust-back').onclick = () => { cancelCoopBoot(); G().showScreen('title'); };
     $('#btn-start').onclick = () => {
       const name = ($('#in-name').value || '').trim().slice(0, 8) || '하나';
       const farm = ($('#in-farm').value || '').trim().slice(0, 10) || '벚꽃 농장';
@@ -1124,8 +1127,8 @@ window.UI = (function () {
         <div class="sc-btns">${btn}${del}</div></div>`;
     }).join('');
     // v1.0.1 — 핸들러를 먼저 붙인 뒤 미리보기를 그린다(미리보기 예외가 불러오기/삭제 버튼을 막지 않는다)
-    grid.querySelectorAll('[data-load]').forEach(b => b.onclick = () => { const i = +b.dataset.load; pendingSlot = null; G().continueSlot(i); });
-    grid.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { pendingSlot = +b.dataset.new; slotDel = null; openCustom(); });
+    grid.querySelectorAll('[data-load]').forEach(b => b.onclick = () => { cancelCoopBoot(); const i = +b.dataset.load; pendingSlot = null; G().continueSlot(i); });
+    grid.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { cancelCoopBoot(); pendingSlot = +b.dataset.new; slotDel = null; openCustom(); });
     grid.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { slotDel = +b.dataset.del; renderSlots(); });
     grid.querySelectorAll('[data-delno]').forEach(b => b.onclick = () => { slotDel = null; renderSlots(); });
     grid.querySelectorAll('[data-delyes]').forEach(b => b.onclick = () => { G().deleteSlot(+b.dataset.delyes); slotDel = null; renderSlots(); refreshTitle(); });
@@ -1163,13 +1166,14 @@ window.UI = (function () {
     installClickGuards();
     titlePetals();
     $('#btn-new').onclick = () => {
+      cancelCoopBoot();
       const e = G().firstEmptySlot();
       if (e >= 0) { pendingSlot = e; openCustom(); } else { pendingSlot = null; UI.openSlots(true); }
     };
-    const bc = $('#btn-continue'); bc.onclick = () => UI.openSlots(false); refreshTitle();
-    /* v1.3.0 — 타이틀 👥 친구와 멀티 버튼 */
+    const bc = $('#btn-continue'); bc.onclick = () => { cancelCoopBoot(); UI.openSlots(false); refreshTitle(); };
+    /* v1.3.0 — 타이틀 👥 친구와 멀티 버튼 (v1.3.1: 이 경로만 멀티 자동 입장/모달) */
     const bco = $('#btn-coop'); if (bco) bco.onclick = () => { if (window.AS_COOP && window.AS_COOP.onTitleCoop) window.AS_COOP.onTitleCoop(); };
-    const sb = $('#btn-slots-back'); if (sb) sb.onclick = () => { pendingSlot = null; G().showScreen('title'); };
+    const sb = $('#btn-slots-back'); if (sb) sb.onclick = () => { cancelCoopBoot(); pendingSlot = null; G().showScreen('title'); };
     bindCustom(); renderCustChips();
     const qz = $('#q-zoom'); if (qz) qz.onclick = () => { if (!UI.modalOpen() && !UI.dlgOpen()) G().cycleZoom(); };
     const qmap = $('#q-map'); if (qmap) qmap.onclick = () => { if (!G().paused() || UI.modalName() === 'map') UI.openMap(); };
