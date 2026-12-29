@@ -17,6 +17,11 @@ window.AS_WORLD = (function () {
     lighthouse: 0.52, fishshop: 0.54,
   };
   const BLD_MAXH = { lighthouse: 336, observatory: 264, townhall: 248, sanctuary: 240, library: 236, inn: 232, barn: 232, brewery: 232 };
+  /* ═══ v1.3.2 — 별빛 언덕 북쪽 절벽 광산 동굴 입구 (시안 cozy_v132_north_cliff_ingame_preview.png) ═══
+     · 절벽 'r' 밴드(15..27, 1..4) 가운데에 16비트 동굴 입구 아트(나무 기둥·랜턴·어두운 동굴 아치·광산 레일)를 얹는다
+     · prop('mine_entrance', 18, 1, {w:6, h:4}) → 그리기 중심 (18+3)×48 = 1008px · 바닥 (1+4)×48+5 = 245px
+     · 별도 에셋 assets/art/mine_entrance.webp + window.AS_MANIFEST.mineEntrance = [x, y, w, h] */
+  const MINE_GATE = { tx: 18, ty: 1, w: 6, h: 4 };
   /* v1.1.3 — 건물 비겹침 보장 구역: 실제 렌더 rect(지붕 꼭대기~바닥)에서 좌우 ±1.5타일 · 아래(문 앞) +2타일 */
   const BLD_MARGIN_X = 1.5 * TS, BLD_MARGIN_FRONT = 2 * TS;
   function buildingKeepoutPx(b) {
@@ -152,19 +157,32 @@ window.AS_WORLD = (function () {
   function zHill() {
     const W2 = 42, H2 = 30; const g = gnew(W2, H2); border(g, 'G');
     R(g, 0, 0, 41, 0, 'T'); R(g, 0, 1, 2, 12, 'T'); R(g, 38, 1, 41, 4, 'T');
-    // 북쪽 산등성이 (바위) — 광산 자리
+    /* v1.3.2 — 북쪽 산등성이 바위 절벽 (x 15..27, y 1..4) 가운데(18..23)에 광산 동굴 입구 아트(MINE_GATE)를 얹는다.
+       기존 서남쪽 광산 입구(투명 워프 7,18 → in_mine_lobby)는 없애고, 동굴 입구 앞 (20,5)·(21,5) 가 출입 타일이다.
+       (시안 cozy_v132_north_cliff_ingame_preview.png · 배치도 cozy_v132_hill_map_moved.png) */
     R(g, 15, 1, 27, 4, 'r');
-    // 길: 대로 y=10 (서→동), 남쪽 → 마을 광장 (18/19,29), 동쪽 → 상점가 (41,18/19)
+    // 길: 대로 y=10 (서→동), 남쪽 → 마을 광장 (18/19,29), 남쪽 → 내 농장 (22/23,29), 동쪽 → 상점가 (41,18/19)
     Hl(g, 10, 2, 40, 'p'); R(g, 18, 11, 19, 29, 'p'); Hl(g, 18, 18, 41, 'p'); R(g, 40, 18, 41, 19, 'p');
     R(g, 22, 11, 23, 29, 'p');                     // v1.0.1 내 농장(북쪽 길) ↔ 별빛 언덕
+    // v1.3.2 — 북쪽 절벽 광산 동굴 입구 앞 출입로: 출입 타일 (20,5)·(21,5) → 대로 y=10
+    R(g, 20, 5, 21, 10, 'p');
     // 건물 앞길
     Vl(g, 11, 8, 10, 'p'); Vl(g, 28, 9, 10, 'p'); Vl(g, 34, 16, 18, 'p');
-    // 광산·유적 입구 (서남쪽 바위 동굴)
-    R(g, 2, 17, 15, 28, 'r'); R(g, 3, 18, 14, 27, 'o'); Vl(g, 7, 10, 18, 'p'); Vl(g, 7, 19, 24, 'p');
+    // 서남쪽 야외 채석장: 바위 테두리 + 채석장 웅덩이
+    R(g, 2, 17, 15, 28, 'r'); R(g, 3, 18, 14, 27, 'o');
     // 별빛 온천 (동남쪽 온천 연못)
     ellipse(g, 32, 23, 5.4, 3.8, 'm'); ellipse(g, 32, 23, 3.4, 2.2, 'w');
     // 풀밭/들꽃 잔디
     R(g, 20, 12, 24, 15, 'm'); R(g, 28, 12, 38, 16, 'm'); R(g, 22, 20, 26, 26, 'm'); R(g, 3, 11, 15, 15, 'm');
+    /* v1.3.2 — 서남쪽 야외 채석장 연결 길. 잔디(m)·채석장(o·r) 뒤에 그어야 덮이지 않는다.
+       · x=7 세로 길: 대로(10행) ↔ 채석장 안 다리 (11..24행)
+       · y=18 가로 길: x=7 ↔ 중앙 대로 x=18 (x=8..14 는 채석장 위 물가 길, 15 는 바위 테두리를 지난다) */
+    Vl(g, 7, 10, 24, 'p');
+    Hl(g, 18, 7, 17, 'p');
+    /* v1.3.2 — NPC 가 서거나 산책·길찾기로 밟으면 안 되는 '물가·다리 위' 칸 (채석장 18..24행 × 3..15열 안의 길 타일).
+       사용자 제보: 물 타일 위/다리 아래 물가에 펠릭스 등 NPC 가 서 있던 문제 */
+    const npcNoGo = {};
+    for (let y = 18; y <= 24; y++) for (let x = 3; x <= 15; x++) if (g[y][x] === 'p') npcNoGo[x + ',' + y] = 1;
     return {
       id: 'hill', name: '별빛 언덕 & 광산', w: W2, h: H2, tiles: g,
       buildings: [
@@ -175,17 +193,21 @@ window.AS_WORLD = (function () {
       props: [prop('barrel', 25, 8), prop('barrel', 31, 9), prop('crate', 31, 8), prop('lamp', 15, 10), prop('lamp', 24, 10),
         prop('bench', 36, 16), prop('lantern', 27, 21), prop('lantern', 37, 21), prop('sign', 30, 9), prop('flowerbed', 15, 9),
         prop('stall', 4, 14),
+        prop('mine_entrance', 18, 1, { w: 6, h: 4 }),   // v1.3.2 — 북쪽 절벽 광산 동굴 입구 아트 (18..23, 1..4)
         prop('chest', 4, 25, { cid: 0, deep: false }), prop('chest', 12, 26, { cid: 1, deep: true })],
       rocks: [[5, 21], [6, 22], [9, 21], [10, 22], [11, 21], [4, 23], [5, 25], [9, 25], [10, 24], [11, 26], [4, 26], [8, 26],
         [8, 20, 'ore'], [12, 22, 'ore'], [13, 24, 'star']],
       slimes: [[6, 24], [8, 23], [10, 26]],
-      spots: { observatory_front: [11, 9], brewery_front: [28, 10], hut_front: [34, 17], mine_mouth: [7, 16], mine_inside: [7, 21], hillside: [23, 14], lookout: [39, 10], guild_front: [4, 15], spring: [32, 19], vineyard: [25, 14] },
+      /* v1.3.2 — 광산 입구가 북쪽 절벽(18..23, 1..4)으로 옮겨가며 mine_mouth=[20,8] · mine_inside=[21,6] 는 동굴 입구 앞 출입로.
+         서남쪽 야외 채석장은 물가·다리 위(npcNoGo)에 NPC 가 서지 않는다 */
+      spots: { observatory_front: [11, 9], brewery_front: [28, 10], hut_front: [34, 17], mine_mouth: [20, 8], mine_inside: [21, 6], hillside: [23, 14], lookout: [39, 10], guild_front: [4, 15], spring: [32, 19], vineyard: [25, 14] },
       exits: [
         { tx: 18, ty: 29, to: ['square', 20, 1] }, { tx: 19, ty: 29, to: ['square', 21, 1] },
         { tx: 41, ty: 18, to: ['shops', 38, 1] }, { tx: 41, ty: 19, to: ['shops', 39, 1] },
-        { tx: 7, ty: 18, to: ['in_mine_lobby', 6, 10] },
+        { tx: 20, ty: 5, to: ['in_mine_lobby', 6, 10] }, { tx: 21, ty: 5, to: ['in_mine_lobby', 6, 10] },
         { tx: 22, ty: 29, to: ['farm', 42, 1] }, { tx: 23, ty: 29, to: ['farm', 43, 1] },
       ],
+      npcNoGo: npcNoGo,
       forages: [['herb', 22, 12], ['mushroom', 30, 14], ['lavender', 30, 25], ['berry', 36, 15], ['flower', 37, 14], ['berry', 3, 12]],
       entry: [40, 18],
     };
@@ -716,6 +738,7 @@ window.AS_WORLD = (function () {
     clearTrees(z);
     plantForest(z);
     filterBuildingOverlaps(z);     // v1.1.3 — 건물 렌더 bbox 와 나무·바위·장식 bbox 겹침 후처리 제거 (원천 차단)
+    filterMineGate(z);             // v1.3.2 — 북쪽 절벽 광산 동굴 입구 아트와 겹치는 나무·바위·장식 제거
   }
 
   /* v1.1.3 — 건물·나무 비겹침 후처리 필터:
@@ -1179,12 +1202,54 @@ window.AS_WORLD = (function () {
 
   /* ── props ── */
   const PROP_ART = { bin: 'bin', lamp: 'lamp', stall: 'stall', bench: 'bench', crate: 'crate', barrel: 'barrel', sign: 'sign', signpost: 'signpost', flowerbed: 'flowerbed', beehive: 'beehive', scarecrow: 'scarecrow', pmail: 'pmail', lantern: 'lantern', parasol: 'parasol', boat: 'boat', fountain: 'fountain', sheep: 'sheep', cow: 'cow', chicken: 'chicken', guild: 'stall', questboard: 'questboard', calendar: 'calendar_board' };
+  /* v1.3.2 — 북쪽 절벽 광산 동굴 입구 (별도 에셋 assets/art/mine_entrance.webp · AS_MANIFEST.mineEntrance = [x, y, w, h])
+     · prop('mine_entrance', 18, 1, { w: 6, h: 4 }) 의 그리기 중심 cx=1008px · 바닥 bottom=245px 에 그대로 그린다
+     · 깊이 정렬 (ty+ph)×TS+5 = 245 는 drawProp 공통 규칙을 따르므로 출입 타일(20,5)·(21,5)에 선 플레이어보다 뒤에 그려진다 */
+  function drawMineEntrance(ctx, cx, bottom) {
+    const A = ART(); const im = A && A.img ? A.img('mine_entrance') : null;
+    const r = (window.AS_MANIFEST || {}).mineEntrance;
+    if (!im || !im.naturalWidth || !r) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(im, r[0], r[1], r[2], r[3], Math.round(cx - r[2] / 2), Math.round(bottom - r[3]), r[2], r[3]);
+  }
+  /* v1.3.2 — 광산 동굴 입구 아트(mine_entrance.webp) bbox 와 겹치는 나무·바위·장식을 입구 앞에서 정리 (hill 전용) */
+  function filterMineGate(z) {
+    if (!z || z.id !== 'hill') return 0;
+    const r = (window.AS_MANIFEST || {}).mineEntrance;
+    const w = (r && r[2]) || 303, h = (r && r[3]) || 240;
+    const cx = (MINE_GATE.tx + MINE_GATE.w / 2) * TS, bottom = (MINE_GATE.ty + MINE_GATE.h) * TS + 5;
+    const rect = { x0: cx - w / 2 - 8, x1: cx + w / 2 + 8, y0: bottom - h - 6, y1: bottom + 2 };
+    const hit = (x0, y0, x1, y1) => x1 > rect.x0 && x0 < rect.x1 && y1 > rect.y0 && y0 < rect.y1;
+    let removed = 0;
+    if (z.trees && z.trees.length) {
+      const gone = new Set();
+      z.trees.forEach(tr => { const bb = treeBBoxPx(tr); if (hit(bb.x0, bb.y0, bb.x1, bb.y1)) gone.add(tr.tx + ',' + tr.ty); });
+      if (gone.size) {
+        removed += gone.size;
+        z.trees = z.trees.filter(tr => !gone.has(tr.tx + ',' + tr.ty));
+        gone.forEach(k => { const cc = k.split(','); const x = +cc[0], y = +cc[1]; z.tiles[y][x] = (z.treeBase && z.treeBase[k]) || 'g'; if (z.treeBase) delete z.treeBase[k]; });
+        z.treeMap = {}; z.trees.forEach((tr, i) => z.treeMap[tr.tx + ',' + tr.ty] = i);
+      }
+    }
+    if (z.rocks && z.rocks.length) {
+      const before = z.rocks.length;
+      z.rocks = z.rocks.filter(r2 => !hit(r2[0] * TS - 4, r2[1] * TS, r2[0] * TS + TS + 8, r2[1] * TS + TS));
+      if (z.rocks.length !== before) { removed += before - z.rocks.length; z.rockMap = {}; z.rocks.forEach((r2, i) => z.rockMap[r2[0] + ',' + r2[1]] = i); }
+    }
+    if (z.deco && z.deco.length) {
+      const before = z.deco.length;
+      z.deco = z.deco.filter(d => !hit(d[0] * TS - 8, d[1] * TS - 8, (d[0] + 1) * TS + 8, (d[1] + 1) * TS + 4));
+      removed += before - z.deco.length;
+    }
+    return removed;
+  }
   const PROP_LABEL = { guild: '⚔️ 헌터 길드', calendar: '🗓️ 달력판 — 축제·생일' };
   function drawProp(ctx, p, t, season, camx, camy) {
     const A = ART(); if (!A) return;
     camx = camx || 0; camy = camy || 0;
     const pw = p.w || 1, ph = p.h || 1;
     const cx = (p.tx + pw / 2) * TS - camx, bottom = (p.ty + ph) * TS + 5 - camy;
+    if (p.type === 'mine_entrance') { drawMineEntrance(ctx, cx, bottom); return; }   // v1.3.2 — 북쪽 절벽 광산 동굴 입구
     const name = PROP_ART[p.type]; if (!name) return;
     let bob = 0;
     if (p.type === 'sheep' || p.type === 'cow') bob = Math.sin(t * 2 + p.tx * 1.3) * 0.8;

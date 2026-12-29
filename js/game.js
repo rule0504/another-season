@@ -1149,8 +1149,10 @@ window.G = (function () {
       UI.toast('🐔 닭장을 정리하고 달걀을 한 개 주웠어요! (+8 목축·채집 XP)', 'good'); return;
     }
     if (k === 'mine_enter') {
+      // v1.3.2 — 광산 입구가 북쪽 절벽으로 옮겨갔으므로 승강기 핫스팟은 (v100 tryAct 가 먼저 잡지 못해도) 승강기 층 선택으로 내려간다
+      if (window.AS100 && window.AS100.enterFloor) { UI.toast('🛗 승강기를 타고 별빛 광산 안으로 내려갑니다…', ''); window.AS100.enterFloor('mine', (state.mine && state.mine.floor) || 1); return; }
       UI.toast('🛗 승강기를 타고 별빛 광산 안으로 내려갑니다…', '');
-      enterZone('hill', 7, 13); return;
+      enterZone('hill', 20, 7); return;
     }
     if (k === 'mine_supply') {
       if (state.flags.supplyDay === state.daysPlayed) return;
@@ -1199,7 +1201,13 @@ window.G = (function () {
     }
     // ③ 소품: 우체통(v1.1.4 우선 — 우체통 바로 앞에서 【행동】 → 우편함) · 달력판 · 출하 상자 · 헌터 길드 · 보물상자
     const prCal = nearestProp(['calendar'], 64); if (prCal) { UI.openCalendar(state.season); return; }   // v1.2.0 마사 잡화점 앞 달력판
-    const prMail = nearestProp(['pmail'], 58); if (prMail) { if (window.AS100 && window.AS100.openMailbox) window.AS100.openMailbox(); else UI.flavor('📮 마을 우체통', '릴리와 레오가 마을의 편지를 나릅니다. 오늘따라 우체통이 반짝반짝 비어 있네요.'); return; }
+    /* v1.3.2 — 우체통 분리: 내 우편함은 우리 집 앞 우체통(farm)에서만 열린다. 마을 광장·상점가 등 다른 구역 우체통은 안내 문구만 */
+    const prMail = nearestProp(['pmail'], 58);
+    if (prMail) {
+      if (state.zone === 'farm' && window.AS100 && window.AS100.openMailbox) window.AS100.openMailbox();
+      else UI.flavor('📮 마을 우체통', '다른 주민들의 편지가 오가는 우체통이에요. 내 우편함은 우리 집 앞 우체통에서 열 수 있어요.');
+      return;
+    }
     const prBin = nearestProp(['bin'], 58); if (prBin) { UI.openShip(); return; }
     const prGuild = nearestProp(['guild'], 68); if (prGuild) { G.enterInterior('in_guild'); return; }
     const prChest = nearestProp(['chest'], 62);
@@ -1786,8 +1794,9 @@ window.G = (function () {
   function npcTileBlocked(z, tx, ty) {
     if (!z || tx < 0 || ty < 0 || tx >= (z.w || Wd.W) || ty >= (z.h || Wd.H)) return true;
     if (!Wd.walkable(z, tx, ty)) return true;                   // 물·벽('G')·건물 풋프린트(bmap)·소품(pset)
-    if (z.interior) return false;
     const k = tx + ',' + ty;
+    if (z.npcNoGo && z.npcNoGo[k]) return true;                 // v1.3.2 — 물가·다리 위 칸 (별빛 언덕 채석장 수로): NPC 통행·좌표 금지
+    if (z.interior) return false;
     const rk = z.rockMap[k]; if (rk != null && !state.rockGone['r' + z.id + ':' + rk]) return true;
     const ck = chopIdx(z.id, tx, ty); if (ck >= 0 && !state.rockGone['c' + z.id + ':' + ck]) return true;
     if (treeAt(z, tx, ty)) return true;                        // 나무·묘목·그루터기
@@ -2145,6 +2154,12 @@ window.G = (function () {
       z.props.forEach(p => {
         if (p.type === 'lamp') glow(p.tx * TS + 24, (p.ty + 1) * TS + 5 - 60, 120 + Math.sin(t * 3 + p.tx) * 6, 'rgba(255,196,92,.95)', 0.55 * k);
         if (p.type === 'lantern') glow(p.tx * TS + 24, (p.ty + 1) * TS + 5 - 34, 80, 'rgba(255,196,92,.9)', 0.45 * k);
+        // v1.3.2 — 북쪽 절벽 광산 동굴 입구의 좌·우 랜턴
+        if (p.type === 'mine_entrance') {
+          const mcx = p.tx * TS + (p.w || 1) * TS / 2, mbt = (p.ty + (p.h || 1)) * TS + 5;
+          glow(mcx - 86, mbt - 153, 108 + Math.sin(t * 2.6 + p.tx) * 5, 'rgba(255,200,96,.95)', 0.5 * k);
+          glow(mcx + 92, mbt - 153, 108 + Math.sin(t * 2.6 + p.tx + 1.6) * 5, 'rgba(255,200,96,.95)', 0.5 * k);
+        }
       });
       z.buildings.forEach(b => {
         const rc = Wd.buildingRect(b); if (!rc) return; const bh = rc.h, top = rc.y;

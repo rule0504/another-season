@@ -2117,8 +2117,8 @@ window.AS100 = (function () {
     const sz = G.viewSize(), zoom = G.zoom(); const vw = sz[0] / zoom, vh = sz[1] / zoom;
     const vis = (x, y) => x > cx - 100 && x < cx + vw + 100 && y > cy - 180 && y < cy + vh + 100;
     const zv = z.id;
-    /* v1.1.4 우체통 ❗ 알림 — 읽지 않았거나 선물이 남은 우편이 있으면 우체통 위에 노란·빨간 느낌표가 둥둥 */
-    if (mailPending() > 0) {
+    /* v1.3.2 우체통 ❗ 알림 — 우리 집 앞 우체통(farm)에만 표시 (마을 우체통은 내 우편함과 무관) */
+    if (zv === 'farm' && mailPending() > 0) {
       (z.props || []).forEach(p => {
         if (p.type !== 'pmail') return;
         const wx = (p.tx + 0.5) * TS, wy = (p.ty + 1) * TS + 5 - 58;

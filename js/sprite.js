@@ -55,6 +55,7 @@ window.AS_SPRITE = (function () {
       loadOne('terrain_edges', ROOT + 'terrain_edges.webp'),   // v1.0.9 — 자연 경계 프린지(오토타일) 4계절 × 6조각
       loadOne('weapons', ROOT + 'weapons.webp'),   // v1.1.4 — 무기 20종 아이콘 (4계열 × 5등급 · 48×48)
       loadOne('monsters', ROOT + 'monsters.webp'), // v1.1.4 — 던전 몹 12종 (잡몹 8종 64×64 + 보스 4종 128×128)
+      loadOne('mine_entrance', ROOT + 'mine_entrance.webp'), // v1.3.2 — 별빛 언덕 북쪽 절벽 광산 동굴 입구 (나무 기둥·랜턴·동굴 아치·광산 레일 · 303×240)
     ];
     totalN = jobs.length;
     return Promise.all(jobs).then(() => {

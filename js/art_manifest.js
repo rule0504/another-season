@@ -5,3 +5,5 @@ window.AS_MANIFEST.furniture = {"f_chair_down":[2,2,43,80],"f_chair_up":[47,2,47
 window.AS_MANIFEST.scenes = {"in_farmhouse":{"img":"farm_scene","imgSize":[1344,756],"room":[251,89,840,526]},"in_cabin2":{"img":"cabin2_scene","imgSize":[1344,756],"room":[251,89,840,526]}};
 window.AS_MANIFEST.garden = [768,768];
 window.AS_MANIFEST.seat = {"cell": [48, 64], "block": [192, 64], "dirs": ["down", "up", "left", "right"], "seatRow": 51, "atlas": [768, 192], "rects": {"m1": [0, 0], "m2": [192, 0], "m3": [384, 0], "m4": [576, 0], "m5": [0, 64], "m6": [192, 64], "f1": [384, 64], "f2": [576, 64], "f3": [0, 128], "f4": [192, 128], "f5": [384, 128], "f6": [576, 128]}};
+/* v1.3.2 — 별빛 언덕 북쪽 절벽 광산 동굴 입구 (assets/art/mine_entrance.webp · 303×240) */
+window.AS_MANIFEST.mineEntrance = [0, 0, 303, 240];
